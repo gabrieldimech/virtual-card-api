@@ -12,7 +12,7 @@ Virtual card issuance API. The step-by-step plan and settled design decisions ar
 
 - Java 21, Spring Boot, Maven via the wrapper (`./mvnw`, not a system `mvn`)
 - jOOQ for data access (no JPA); Flyway migrations are the single source of truth for the schema
-- jOOQ classes are generated from the migrations into `target/generated-sources/jooq` (package `com.gabrieldimech.virtualcard.jooq`). Never edit them; change the migration and rebuild.
+- jOOQ classes are generated from the migrations into `target/generated-sources/jooq` (package `com.virtualcard.jooq`). Never edit them; change the migration and rebuild.
 - PostgreSQL: Docker Compose for local runs, Testcontainers for tests (no H2)
 
 ## Package structure

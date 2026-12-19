@@ -10,7 +10,7 @@
         <relativePath/>
     </parent>
 
-    <groupId>com.gabrieldimech</groupId>
+    <groupId>com.virtualcard</groupId>
     <artifactId>virtual-card-api</artifactId>
     <version>0.0.1-SNAPSHOT</version>
     <name>virtual-card-api</name>
@@ -123,7 +123,7 @@
                                         <inputSchema>public</inputSchema>
                                     </database>
                                     <target>
-                                        <packageName>com.gabrieldimech.virtualcard.jooq</packageName>
+                                        <packageName>com.virtualcard.jooq</packageName>
                                         <directory>target/generated-sources/jooq</directory>
                                     </target>
                                 </generator>

@@ -1,0 +1,164 @@
+package com.virtualcard.card.domain;
+
+import static com.virtualcard.card.domain.CardStatus.ACTIVE;
+import static com.virtualcard.card.domain.CardStatus.BLOCKED;
+import static com.virtualcard.card.domain.CardStatus.CLOSED;
+import static com.virtualcard.transaction.domain.DeclineReason.CARD_NOT_ACTIVE;
+import static com.virtualcard.transaction.domain.DeclineReason.INSUFFICIENT_FUNDS;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
+import static org.assertj.core.api.Assertions.assertThatNullPointerException;
+
+import com.virtualcard.card.domain.BalanceChange.Approved;
+import com.virtualcard.card.domain.BalanceChange.Declined;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.UUID;
+import java.util.function.Function;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
+
+class CardTest {
+
+    private static final UUID ID = UUID.randomUUID();
+    private static final Instant CREATED = Instant.parse("2026-01-01T10:00:00Z");
+    private static final Instant LATER = Instant.parse("2026-01-02T10:00:00Z");
+
+    @Nested
+    class Creation {
+
+        @Test
+        void allowsZeroBalanceAndNormalisesScale() {
+            assertThat(card("0", ACTIVE).balance()).isEqualTo(new BigDecimal("0.00"));
+        }
+
+        @Test
+        void rejectsNegativeBalance() {
+            assertThatIllegalArgumentException()
+                    .isThrownBy(() -> card("-0.01", ACTIVE))
+                    .withMessageContaining("balance must not be negative");
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"", "   "})
+        void rejectsBlankCardholderName(String name) {
+            assertThatIllegalArgumentException()
+                    .isThrownBy(() -> new Card(ID, name, BigDecimal.TEN, ACTIVE, CREATED, CREATED))
+                    .withMessageContaining("cardholderName");
+        }
+    }
+
+    @Nested
+    class Debit {
+
+        @ParameterizedTest
+        @CsvSource({"30.00, 70.00", "0.01, 99.99", "99.99, 0.01", "30, 70.00"})
+        void approvesWhenFundsAreSufficient(String amount, String newBalance) {
+            assertThat(card("100.00", ACTIVE).debit(new BigDecimal(amount))).isEqualTo(approved(newBalance));
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"100.00", "100", "100.0"})
+        void approvesExactBalanceLeavingZero(String amount) {
+            assertThat(card("100.00", ACTIVE).debit(new BigDecimal(amount))).isEqualTo(approved("0.00"));
+        }
+
+        @ParameterizedTest
+        @CsvSource({"100.00, 100.01", "0.00, 0.01"})
+        void declinesWhenAmountExceedsBalance(String balance, String amount) {
+            assertThat(card(balance, ACTIVE).debit(new BigDecimal(amount)))
+                    .isEqualTo(new Declined(INSUFFICIENT_FUNDS));
+        }
+
+        @ParameterizedTest
+        @EnumSource(value = CardStatus.class, names = "ACTIVE", mode = EnumSource.Mode.EXCLUDE)
+        void declinesInactiveCard(CardStatus status) {
+            assertThat(card("100.00", status).debit(BigDecimal.ONE)).isEqualTo(new Declined(CARD_NOT_ACTIVE));
+        }
+
+        @Test
+        void reportsInactiveCardBeforeInsufficientFunds() {
+            assertThat(card("0.00", BLOCKED).debit(BigDecimal.ONE)).isEqualTo(new Declined(CARD_NOT_ACTIVE));
+        }
+
+        @ParameterizedTest
+        @EnumSource(CardStatus.class)
+        void rejectsInvalidAmountsWhateverTheStatus(CardStatus status) {
+            assertRejectsInvalidAmounts(card("100.00", status)::debit);
+        }
+    }
+
+    @Nested
+    class Credit {
+
+        @ParameterizedTest
+        @CsvSource({"100.00, 50.00, 150.00", "0.00, 0.01, 0.01", "99.99, 0.01, 100.00"})
+        void approvesOnActiveCard(String balance, String amount, String newBalance) {
+            assertThat(card(balance, ACTIVE).credit(new BigDecimal(amount))).isEqualTo(approved(newBalance));
+        }
+
+        @ParameterizedTest
+        @EnumSource(value = CardStatus.class, names = "ACTIVE", mode = EnumSource.Mode.EXCLUDE)
+        void declinesInactiveCard(CardStatus status) {
+            assertThat(card("100.00", status).credit(BigDecimal.ONE)).isEqualTo(new Declined(CARD_NOT_ACTIVE));
+        }
+
+        @ParameterizedTest
+        @EnumSource(CardStatus.class)
+        void rejectsInvalidAmountsWhateverTheStatus(CardStatus status) {
+            assertRejectsInvalidAmounts(card("100.00", status)::credit);
+        }
+    }
+
+    @Nested
+    class StatusChange {
+
+        @ParameterizedTest
+        @CsvSource({"ACTIVE, BLOCKED", "BLOCKED, ACTIVE", "ACTIVE, CLOSED", "BLOCKED, CLOSED"})
+        void allowsTransition(CardStatus from, CardStatus to) {
+            assertThat(from.canTransitionTo(to)).isTrue();
+            assertThat(card("100.00", from).changeStatus(to, LATER))
+                    .isEqualTo(new Card(ID, "Test Cardholder", new BigDecimal("100.00"), to, CREATED, LATER));
+        }
+
+        @ParameterizedTest
+        @EnumSource(value = CardStatus.class, names = "CLOSED", mode = EnumSource.Mode.EXCLUDE)
+        void forbidsLeavingClosed(CardStatus to) {
+            assertThat(CLOSED.canTransitionTo(to)).isFalse();
+            assertThatExceptionOfType(InvalidStatusTransitionException.class)
+                    .isThrownBy(() -> card("100.00", CLOSED).changeStatus(to, LATER))
+                    .withMessage("Card status cannot change from CLOSED to " + to);
+        }
+
+        @ParameterizedTest
+        @EnumSource(CardStatus.class)
+        void sameStatusIsANoOp(CardStatus status) {
+            Card card = card("100.00", status);
+
+            assertThat(status.canTransitionTo(status)).isFalse();
+            assertThat(card.changeStatus(status, LATER)).isSameAs(card);
+        }
+    }
+
+    private static void assertRejectsInvalidAmounts(Function<BigDecimal, BalanceChange> operation) {
+        for (String amount : new String[] {"0", "0.00", "-0.01", "-100.00", "1.001"}) {
+            assertThatIllegalArgumentException()
+                    .as("amount %s", amount)
+                    .isThrownBy(() -> operation.apply(new BigDecimal(amount)));
+        }
+        assertThatNullPointerException().isThrownBy(() -> operation.apply(null));
+    }
+
+    private static Approved approved(String newBalance) {
+        return new Approved(new BigDecimal(newBalance));
+    }
+
+    private static Card card(String balance, CardStatus status) {
+        return new Card(ID, "Test Cardholder", new BigDecimal(balance), status, CREATED, CREATED);
+    }
+}

@@ -1,8 +1,8 @@
-package com.gabrieldimech.virtualcard;
+package com.virtualcard;
 
-import static com.gabrieldimech.virtualcard.jooq.Tables.CARD;
-import static com.gabrieldimech.virtualcard.jooq.Tables.CARD_TRANSACTION;
-import static com.gabrieldimech.virtualcard.jooq.Tables.IDEMPOTENCY_KEY;
+import static com.virtualcard.jooq.Tables.CARD;
+import static com.virtualcard.jooq.Tables.CARD_TRANSACTION;
+import static com.virtualcard.jooq.Tables.IDEMPOTENCY_KEY;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 

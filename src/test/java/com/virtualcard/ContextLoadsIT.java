@@ -1,4 +1,4 @@
-package com.gabrieldimech.virtualcard;
+package com.virtualcard;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
