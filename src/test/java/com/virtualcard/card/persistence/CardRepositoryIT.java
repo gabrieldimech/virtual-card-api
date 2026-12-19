@@ -1,0 +1,135 @@
+package com.virtualcard.card.persistence;
+
+import static com.virtualcard.card.domain.CardStatus.ACTIVE;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
+
+import com.virtualcard.PersistenceSlice;
+import com.virtualcard.card.domain.Card;
+import com.virtualcard.card.domain.CardStatus;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DuplicateKeyException;
+
+@PersistenceSlice
+class CardRepositoryIT {
+
+    private static final Instant CREATED = Instant.parse("2026-01-01T10:00:00.123456Z");
+
+    @Autowired
+    private CardRepository cards;
+
+    @ParameterizedTest
+    @EnumSource(CardStatus.class)
+    void insertsAndFindsCard(CardStatus status) {
+        Card card = card("100.50", status);
+
+        cards.insert(card);
+
+        assertThat(cards.findById(card.id())).contains(card);
+    }
+
+    @Test
+    void findByIdIsEmptyForUnknownCard() {
+        assertThat(cards.findById(UUID.randomUUID())).isEmpty();
+    }
+
+    @Test
+    void rejectsDuplicateId() {
+        Card card = insert("10.00", ACTIVE);
+
+        assertThatExceptionOfType(DuplicateKeyException.class).isThrownBy(() -> cards.insert(card));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"30.25, 69.75", "100.00, 0.00"})
+    void debitReturnsAndStoresNewBalance(BigDecimal amount, BigDecimal newBalance) {
+        Card card = insert("100.00", ACTIVE);
+        Card other = insert("100.00", ACTIVE);
+
+        assertThat(cards.debitIfAllowed(card.id(), amount)).contains(newBalance);
+
+        Card updated = cards.findById(card.id()).orElseThrow();
+        assertThat(updated.balance()).isEqualTo(newBalance);
+        assertThat(updated.updatedAt()).isAfter(CREATED);
+        assertThat(updated.createdAt()).isEqualTo(CREATED);
+        assertThat(cards.findById(other.id())).contains(other);
+    }
+
+    @Test
+    void debitIsEmptyAndChangesNothingForInsufficientFunds() {
+        Card card = insert("100.00", ACTIVE);
+
+        assertThat(cards.debitIfAllowed(card.id(), new BigDecimal("100.01"))).isEmpty();
+
+        assertThat(cards.findById(card.id())).contains(card);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = CardStatus.class, names = "ACTIVE", mode = EnumSource.Mode.EXCLUDE)
+    void debitIsEmptyAndChangesNothingForInactiveCard(CardStatus status) {
+        Card card = insert("100.00", status);
+
+        assertThat(cards.debitIfAllowed(card.id(), BigDecimal.ONE)).isEmpty();
+
+        assertThat(cards.findById(card.id())).contains(card);
+    }
+
+    @Test
+    void creditReturnsAndStoresNewBalance() {
+        Card card = insert("0.00", ACTIVE);
+        Card other = insert("5.00", ACTIVE);
+
+        assertThat(cards.creditIfActive(card.id(), new BigDecimal("50.25"))).contains(new BigDecimal("50.25"));
+
+        Card updated = cards.findById(card.id()).orElseThrow();
+        assertThat(updated.balance()).isEqualTo(new BigDecimal("50.25"));
+        assertThat(updated.updatedAt()).isAfter(CREATED);
+        assertThat(cards.findById(other.id())).contains(other);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = CardStatus.class, names = "ACTIVE", mode = EnumSource.Mode.EXCLUDE)
+    void creditIsEmptyAndChangesNothingForInactiveCard(CardStatus status) {
+        Card card = insert("100.00", status);
+
+        assertThat(cards.creditIfActive(card.id(), BigDecimal.ONE)).isEmpty();
+
+        assertThat(cards.findById(card.id())).contains(card);
+    }
+
+    @Test
+    void debitAndCreditAreEmptyForUnknownCard() {
+        assertThat(cards.debitIfAllowed(UUID.randomUUID(), BigDecimal.ONE)).isEmpty();
+        assertThat(cards.creditIfActive(UUID.randomUUID(), BigDecimal.ONE)).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"0.00", "-1.00", "1.001"})
+    void debitAndCreditRejectInvalidAmounts(BigDecimal amount) {
+        Card card = insert("100.00", ACTIVE);
+
+        assertThatIllegalArgumentException().isThrownBy(() -> cards.debitIfAllowed(card.id(), amount));
+        assertThatIllegalArgumentException().isThrownBy(() -> cards.creditIfActive(card.id(), amount));
+
+        assertThat(cards.findById(card.id())).contains(card);
+    }
+
+    private Card insert(String balance, CardStatus status) {
+        Card card = card(balance, status);
+        cards.insert(card);
+        return card;
+    }
+
+    private static Card card(String balance, CardStatus status) {
+        return new Card(UUID.randomUUID(), "Test Cardholder", new BigDecimal(balance), status, CREATED, CREATED);
+    }
+}
