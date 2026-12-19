@@ -1,0 +1,20 @@
+spring:
+  application:
+    name: virtual-card-api
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+
+---
+# Local development against docker-compose.yml
+spring:
+  config:
+    activate:
+      on-profile: local
+  datasource:
+    url: jdbc:postgresql://localhost:5432/virtualcard
+    username: virtualcard
+    password: virtualcard

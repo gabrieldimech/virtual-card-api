@@ -1,0 +1,20 @@
+# Local development only
+services:
+  postgres:
+    image: postgres:18.7-alpine
+    environment:
+      POSTGRES_DB: virtualcard
+      POSTGRES_USER: virtualcard
+      POSTGRES_PASSWORD: virtualcard
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U virtualcard -d virtualcard"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+volumes:
+  postgres-data:
