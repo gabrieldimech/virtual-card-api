@@ -2,7 +2,7 @@
 
 REST service for issuing virtual cards. Built with Java 21, Spring Boot, jOOQ, Flyway and PostgreSQL.
 
-The database schema, domain model, repositories and card service are in place, but there are no card endpoints yet. See [docs/PLAN.md](docs/PLAN.md) for the roadmap.
+The database schema, domain model, repositories and services are in place, but there are no card endpoints yet. See [docs/PLAN.md](docs/PLAN.md) for the roadmap.
 
 ## Prerequisites
 
