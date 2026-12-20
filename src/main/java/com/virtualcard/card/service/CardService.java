@@ -1,6 +1,7 @@
 package com.virtualcard.card.service;
 
 import com.virtualcard.card.domain.Card;
+import com.virtualcard.card.domain.CardCreatedEvent;
 import com.virtualcard.card.domain.CardNotFoundException;
 import com.virtualcard.card.domain.CardStatus;
 import com.virtualcard.card.domain.InvalidStatusTransitionException;
@@ -17,23 +18,34 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 
 @Service
 public class CardService {
+
+    private static final Logger log = LoggerFactory.getLogger(CardService.class);
 
     private static final int CREATED = 201;
 
     private final CardRepository cards;
     private final TransactionRepository transactions;
     private final IdempotencyService idempotency;
+    private final ApplicationEventPublisher events;
     private final Clock clock;
 
     public CardService(
-            CardRepository cards, TransactionRepository transactions, IdempotencyService idempotency, Clock clock) {
+            CardRepository cards,
+            TransactionRepository transactions,
+            IdempotencyService idempotency,
+            ApplicationEventPublisher events,
+            Clock clock) {
         this.cards = cards;
         this.transactions = transactions;
         this.idempotency = idempotency;
+        this.events = events;
         this.clock = clock;
     }
 
@@ -77,8 +89,13 @@ public class CardService {
      * @throws InvalidStatusTransitionException if the transition is not allowed
      */
     public Card changeStatus(UUID cardId, CardStatus target) {
-        return cards.changeStatusIfAllowed(cardId, target)
-                .orElseThrow(() -> new InvalidStatusTransitionException(getCard(cardId).status(), target));
+        return cards.changeStatusIfAllowed(cardId, target).orElseThrow(() -> refusedTransition(cardId, target));
+    }
+
+    private InvalidStatusTransitionException refusedTransition(UUID cardId, CardStatus target) {
+        CardStatus current = getCard(cardId).status();
+        log.warn("Status change refused: cardId={} from={} to={}", cardId, current, target);
+        return new InvalidStatusTransitionException(current, target);
     }
 
     private IdempotentOutcome<Card> insertCard(CreateCardCommand command) {
@@ -97,6 +114,7 @@ public class CardService {
                     null,
                     now));
         }
+        events.publishEvent(new CardCreatedEvent(card.id(), card.balance()));
         return new IdempotentOutcome<>(card, CREATED, card.id());
     }
 }

@@ -10,6 +10,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.virtualcard.card.domain.Card;
+import com.virtualcard.card.domain.CardCreatedEvent;
 import com.virtualcard.card.domain.CardNotFoundException;
 import com.virtualcard.card.domain.CardStatus;
 import com.virtualcard.card.domain.InvalidStatusTransitionException;
@@ -36,6 +37,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Captor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 
 @ExtendWith(MockitoExtension.class)
 class CardServiceTest {
@@ -52,6 +54,9 @@ class CardServiceTest {
     @Mock
     private IdempotencyService idempotency;
 
+    @Mock
+    private ApplicationEventPublisher events;
+
     @Captor
     private ArgumentCaptor<Supplier<IdempotentOutcome<Card>>> action;
 
@@ -62,7 +67,7 @@ class CardServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new CardService(cards, transactions, idempotency, Clock.fixed(NOW, ZoneOffset.UTC));
+        service = new CardService(cards, transactions, idempotency, events, Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     @Test
@@ -76,6 +81,7 @@ class CardServiceTest {
         assertThat(outcome.responseStatus()).isEqualTo(201);
         assertThat(outcome.resourceId()).isEqualTo(card.id());
         verify(cards).insert(card);
+        verify(events).publishEvent(new CardCreatedEvent(card.id(), new BigDecimal("100.00")));
 
         ArgumentCaptor<Transaction> load = ArgumentCaptor.forClass(Transaction.class);
         verify(transactions).insert(load.capture());
@@ -102,7 +108,7 @@ class CardServiceTest {
     void createCardRejectsNegativeBalanceBeforeWriting() {
         assertThatIllegalArgumentException().isThrownBy(() -> runCreateAction(command("Test Cardholder", "-0.01")));
 
-        verifyNoInteractions(cards, transactions);
+        verifyNoInteractions(cards, transactions, events);
     }
 
     @Test

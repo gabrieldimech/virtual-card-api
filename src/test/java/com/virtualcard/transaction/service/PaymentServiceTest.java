@@ -20,10 +20,12 @@ import com.virtualcard.idempotency.domain.IdempotentOperation;
 import com.virtualcard.idempotency.service.IdempotencyService;
 import com.virtualcard.idempotency.service.IdempotentOutcome;
 import com.virtualcard.transaction.domain.DeclineReason;
+import com.virtualcard.transaction.domain.PaymentRecordedEvent;
 import com.virtualcard.transaction.domain.Transaction;
 import com.virtualcard.transaction.domain.TransactionStatus;
 import com.virtualcard.transaction.domain.TransactionType;
 import com.virtualcard.transaction.persistence.TransactionRepository;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
@@ -41,6 +43,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Captor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 
 @ExtendWith(MockitoExtension.class)
 class PaymentServiceTest {
@@ -59,6 +62,11 @@ class PaymentServiceTest {
     @Mock
     private IdempotencyService idempotency;
 
+    @Mock
+    private ApplicationEventPublisher events;
+
+    private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
+
     @Captor
     private ArgumentCaptor<Supplier<IdempotentOutcome<PaymentResult>>> action;
 
@@ -69,7 +77,8 @@ class PaymentServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new PaymentService(cards, transactions, idempotency, Clock.fixed(NOW, ZoneOffset.UTC));
+        service = new PaymentService(
+                cards, transactions, idempotency, events, meters, Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     @Test
@@ -128,6 +137,7 @@ class PaymentServiceTest {
         assertThatExceptionOfType(CardNotFoundException.class).isThrownBy(this::runTopUp);
 
         verify(transactions, never()).insert(any());
+        verifyNoInteractions(events);
     }
 
     @ParameterizedTest
@@ -147,7 +157,19 @@ class PaymentServiceTest {
 
         assertThat(service.spend(CARD_ID, AMOUNT, KEY)).isSameAs(stored);
 
-        verifyNoInteractions(cards, transactions);
+        verifyNoInteractions(cards, transactions, events);
+    }
+
+    @Test
+    void everyPaymentIsTimedByType() {
+        service.spend(CARD_ID, AMOUNT, "key-1");
+        service.spend(CARD_ID, AMOUNT, "key-2");
+        service.topUp(CARD_ID, AMOUNT, "key-3");
+
+        assertThat(meters.get("card.transaction.duration").tag("type", "SPEND").timer().count())
+                .isEqualTo(2);
+        assertThat(meters.get("card.transaction.duration").tag("type", "TOP_UP").timer().count())
+                .isEqualTo(1);
     }
 
     @Test
@@ -170,6 +192,7 @@ class PaymentServiceTest {
     private void assertApproved(IdempotentOutcome<PaymentResult> outcome, TransactionType type, String newBalance) {
         verify(transactions).insert(ledgerRow.capture());
         Transaction row = ledgerRow.getValue();
+        verify(events).publishEvent(new PaymentRecordedEvent(row));
         assertThat(row)
                 .isEqualTo(new Transaction(
                         row.id(), CARD_ID, type, AMOUNT, TransactionStatus.SUCCESSFUL, null, NOW));
@@ -182,6 +205,7 @@ class PaymentServiceTest {
             IdempotentOutcome<PaymentResult> outcome, TransactionType type, DeclineReason reason) {
         verify(transactions).insert(ledgerRow.capture());
         Transaction row = ledgerRow.getValue();
+        verify(events).publishEvent(new PaymentRecordedEvent(row));
         assertThat(row)
                 .isEqualTo(new Transaction(
                         row.id(), CARD_ID, type, AMOUNT, TransactionStatus.DECLINED, reason, NOW));

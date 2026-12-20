@@ -72,6 +72,23 @@ Errors use the RFC 9457 problem format:
 
 Amounts have at most two decimal places. The largest amount per request is set by `virtual-card.limits` in `application.yml`, 10,000 by default.
 
+## Logs and metrics
+
+Every response has an `X-Request-Id` header, which is also on each log line of that request as `requestId`. Send your own (up to 64 letters, digits, `.`, `_` or `-`) to trace a call across systems; otherwise one is generated.
+
+Logs are plain text in the `local` profile and JSON (Elastic Common Schema) in every other. They cover created cards, payment outcomes, idempotent replays and conflicts, and never include cardholder names.
+
+Metrics are at `/actuator/prometheus`:
+
+| Metric | Prometheus name | Tags |
+|---|---|---|
+| `cards.created` | `cards_total` (Prometheus reserves the `_created` suffix) | |
+| `card.transactions` | `card_transactions_total` | `type`, `status`, `reason` (`NONE` on success) |
+| `card.transaction.duration` | `card_transaction_duration_seconds` | `type` |
+| `idempotent.replays` | `idempotent_replays_total` | `operation` |
+
+Cards and payments are counted only after their database transaction commits, and replays are not counted again. `card.transactions` covers spends and top-ups, not initial balances. The timer includes replays and failed calls.
+
 ## Test
 
 ```bash

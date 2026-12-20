@@ -10,16 +10,20 @@ import com.virtualcard.idempotency.domain.RequestHash;
 import com.virtualcard.idempotency.service.IdempotencyService;
 import com.virtualcard.idempotency.service.IdempotentOutcome;
 import com.virtualcard.transaction.domain.DeclineReason;
+import com.virtualcard.transaction.domain.PaymentRecordedEvent;
 import com.virtualcard.transaction.domain.Transaction;
 import com.virtualcard.transaction.domain.TransactionStatus;
 import com.virtualcard.transaction.domain.TransactionType;
 import com.virtualcard.transaction.persistence.TransactionRepository;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 
 /**
@@ -35,13 +39,22 @@ public class PaymentService {
     private final CardRepository cards;
     private final TransactionRepository transactions;
     private final IdempotencyService idempotency;
+    private final ApplicationEventPublisher events;
+    private final MeterRegistry meters;
     private final Clock clock;
 
     public PaymentService(
-            CardRepository cards, TransactionRepository transactions, IdempotencyService idempotency, Clock clock) {
+            CardRepository cards,
+            TransactionRepository transactions,
+            IdempotencyService idempotency,
+            ApplicationEventPublisher events,
+            MeterRegistry meters,
+            Clock clock) {
         this.cards = cards;
         this.transactions = transactions;
         this.idempotency = idempotency;
+        this.events = events;
+        this.meters = meters;
         this.clock = clock;
     }
 
@@ -91,6 +104,7 @@ public class PaymentService {
                         card -> reasonFrom(card.credit(credit), DeclineReason.CARD_NOT_ACTIVE)));
     }
 
+    /** The timer covers the whole call, including the commit, for every outcome: replays and failures too. */
     private PaymentResult execute(
             String key,
             IdempotentOperation operation,
@@ -98,7 +112,11 @@ public class PaymentService {
             BigDecimal amount,
             Supplier<IdempotentOutcome<PaymentResult>> action) {
         String requestHash = RequestHash.of(operation, cardId.toString(), amount.toPlainString());
-        return idempotency.execute(key, operation, requestHash, PaymentResult.class, action);
+        return Timer.builder("card.transaction.duration")
+                .description("Time to process a spend or top-up, including the commit")
+                .tag("type", operation.name())
+                .register(meters)
+                .record(() -> idempotency.execute(key, operation, requestHash, PaymentResult.class, action));
     }
 
     /** Records the outcome of a conditional update that has already run: empty means it was refused. */
@@ -125,6 +143,7 @@ public class PaymentService {
         Transaction transaction =
                 new Transaction(UUID.randomUUID(), cardId, type, amount, status, reason, clock.instant());
         transactions.insert(transaction);
+        events.publishEvent(new PaymentRecordedEvent(transaction));
         return transaction;
     }
 

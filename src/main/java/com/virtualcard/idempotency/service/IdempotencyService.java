@@ -4,8 +4,12 @@ import com.virtualcard.idempotency.domain.IdempotencyConflictException;
 import com.virtualcard.idempotency.domain.IdempotencyRecord;
 import com.virtualcard.idempotency.domain.IdempotentOperation;
 import com.virtualcard.idempotency.persistence.IdempotencyRepository;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Clock;
 import java.util.function.Supplier;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -15,16 +19,24 @@ import tools.jackson.databind.json.JsonMapper;
 @Service
 public class IdempotencyService {
 
+    private static final Logger log = LoggerFactory.getLogger(IdempotencyService.class);
+
     private final IdempotencyRepository repository;
     private final TransactionTemplate transaction;
     private final JsonMapper jsonMapper;
+    private final MeterRegistry meters;
     private final Clock clock;
 
     public IdempotencyService(
-            IdempotencyRepository repository, TransactionTemplate transaction, JsonMapper jsonMapper, Clock clock) {
+            IdempotencyRepository repository,
+            TransactionTemplate transaction,
+            JsonMapper jsonMapper,
+            MeterRegistry meters,
+            Clock clock) {
         this.repository = repository;
         this.transaction = transaction;
         this.jsonMapper = jsonMapper;
+        this.meters = meters;
         this.clock = clock;
     }
 
@@ -70,10 +82,22 @@ public class IdempotencyService {
         return outcome.result();
     }
 
+    /** Logs the stored resource rather than the key, which is free text chosen by the client. */
     private <T> T replay(IdempotencyRecord stored, String requestHash, Class<T> resultType) {
         if (!stored.requestHash().equals(requestHash)) {
+            log.warn(
+                    "Idempotency key conflict: operation={} originalResourceId={}",
+                    stored.operation(),
+                    stored.resourceId());
             throw new IdempotencyConflictException(stored.key());
         }
-        return jsonMapper.readValue(stored.responseBody(), resultType);
+        T result = jsonMapper.readValue(stored.responseBody(), resultType);
+        Counter.builder("idempotent.replays")
+                .description("Requests answered with the stored result of an earlier one")
+                .tag("operation", stored.operation().name())
+                .register(meters)
+                .increment();
+        log.info("Idempotent replay: operation={} resourceId={}", stored.operation(), stored.resourceId());
+        return result;
     }
 }

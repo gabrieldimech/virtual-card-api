@@ -14,6 +14,8 @@ import static org.mockito.Mockito.when;
 import com.virtualcard.idempotency.domain.IdempotencyConflictException;
 import com.virtualcard.idempotency.domain.IdempotencyRecord;
 import com.virtualcard.idempotency.persistence.IdempotencyRepository;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -52,6 +54,8 @@ class IdempotencyServiceTest {
     @Mock
     private Supplier<IdempotentOutcome<Result>> action;
 
+    private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
+
     private IdempotencyService service;
 
     @BeforeEach
@@ -60,6 +64,7 @@ class IdempotencyServiceTest {
                 repository,
                 new TransactionTemplate(transactionManager),
                 JsonMapper.builder().build(),
+                meters,
                 Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
@@ -73,6 +78,7 @@ class IdempotencyServiceTest {
         InOrder order = inOrder(repository, transactionManager);
         order.verify(repository).insert(STORED);
         order.verify(transactionManager).commit(any());
+        assertThat(replays()).isZero();
     }
 
     @Test
@@ -83,6 +89,7 @@ class IdempotencyServiceTest {
 
         verify(action, never()).get();
         verify(repository, never()).insert(any());
+        assertThat(replays()).isEqualTo(1);
     }
 
     @Test
@@ -92,6 +99,7 @@ class IdempotencyServiceTest {
         assertThatExceptionOfType(IdempotencyConflictException.class).isThrownBy(() -> execute("other-hash"));
 
         verify(action, never()).get();
+        assertThat(replays()).isZero();
     }
 
     @Test
@@ -104,6 +112,7 @@ class IdempotencyServiceTest {
         order.verify(transactionManager).rollback(any());
         order.verify(repository).find(KEY, SPEND);
         verify(transactionManager, never()).commit(any());
+        assertThat(replays()).isEqualTo(1);
     }
 
     @Test
@@ -138,6 +147,12 @@ class IdempotencyServiceTest {
         when(action.get()).thenReturn(new IdempotentOutcome<>(new Result("loser"), 201, UUID.randomUUID()));
         doThrow(duplicate).when(repository).insert(any());
         return duplicate;
+    }
+
+    private double replays() {
+        Counter counter =
+                meters.find("idempotent.replays").tag("operation", "SPEND").counter();
+        return counter == null ? 0 : counter.count();
     }
 
     private Result execute(String requestHash) {

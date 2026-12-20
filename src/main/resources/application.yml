@@ -1,6 +1,11 @@
 spring:
   application:
     name: virtual-card-api
+  datasource:
+    hikari:
+      data-source-properties:
+        # PostgreSQL's error detail quotes the failing row, which would put cardholder names in the log
+        logServerErrorDetail: false
 
 management:
   endpoints:
@@ -16,6 +21,17 @@ virtual-card:
     max-top-up: 10000.00
 
 ---
+# JSON logs everywhere except local development. The request id is a field of its own.
+spring:
+  config:
+    activate:
+      on-profile: "!local"
+logging:
+  structured:
+    format:
+      console: ecs
+
+---
 # Local development against docker-compose.yml
 spring:
   config:
@@ -25,3 +41,6 @@ spring:
     url: jdbc:postgresql://localhost:5432/virtualcard
     username: virtualcard
     password: virtualcard
+logging:
+  pattern:
+    correlation: "[%X{requestId:-}] "
