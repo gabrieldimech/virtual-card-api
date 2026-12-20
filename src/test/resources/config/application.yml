@@ -1,0 +1,4 @@
+# Added to the main application.yml in tests. Tests that need Kafka switch publishing on and start a container.
+audit:
+  kafka:
+    enabled: false

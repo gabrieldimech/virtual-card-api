@@ -39,7 +39,7 @@ class SchemaIT {
     void migrationsApply() {
         assertThat(flyway.info().applied())
                 .extracting(MigrationInfo::getScript)
-                .contains("V1__init.sql", "V2__outbox_and_audit_log.sql");
+                .contains("V1__init.sql", "V2__outbox_and_audit_log.sql", "V3__outbox_order_per_aggregate.sql");
         assertThat(flyway.info().pending()).isEmpty();
 
         assertThat(dsl.fetchCount(CARD)).isNotNegative();

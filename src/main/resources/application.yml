@@ -6,6 +6,28 @@ spring:
       data-source-properties:
         # PostgreSQL's error detail quotes the failing row, which would put cardholder names in the log
         logServerErrorDetail: false
+  kafka:
+    producer:
+      acks: all
+      properties:
+        enable.idempotence: true
+        # Shorter than the defaults (1 and 2 minutes), because a batch holds a database connection while it waits
+        max.block.ms: 5000
+        request.timeout.ms: 5000
+        delivery.timeout.ms: 10000
+        reconnect.backoff.max.ms: 10000
+    admin:
+      operation-timeout: 5s
+      properties:
+        # Closing the admin client waits for its pending calls, which by default take up to a minute to give up
+        request.timeout.ms: 5000
+        default.api.timeout.ms: 5000
+  task:
+    scheduling:
+      # Lets a batch that is being sent finish, rather than sending it again after the restart
+      shutdown:
+        await-termination: true
+        await-termination-period: 15s
 
 management:
   endpoints:
@@ -19,6 +41,20 @@ virtual-card:
     max-initial-balance: 10000.00
     max-spend: 10000.00
     max-top-up: 10000.00
+
+audit:
+  outbox:
+    retention: 7d
+    cleanup-cron: "0 0 3 * * *"
+  kafka:
+    # When false, events stay in the outbox until publishing is switched on again
+    enabled: true
+    topic: card-events
+    partitions: 3
+    poll-interval: 500ms
+    batch-size: 100
+    initial-backoff: 1s
+    max-backoff: 1m
 
 ---
 # JSON logs everywhere except local development. The request id is a field of its own.
@@ -41,6 +77,8 @@ spring:
     url: jdbc:postgresql://localhost:5432/virtualcard
     username: virtualcard
     password: virtualcard
+  kafka:
+    bootstrap-servers: localhost:9092
 logging:
   pattern:
     correlation: "[%X{requestId:-}] "

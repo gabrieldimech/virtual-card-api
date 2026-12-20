@@ -18,7 +18,7 @@ docker compose up -d --wait
 ./mvnw spring-boot:run
 ```
 
-`spring-boot:run` uses the `local` profile by default, which connects to the PostgreSQL instance from `docker-compose.yml`. The packaged jar has no default profile or database, so configure a datasource when running it.
+`spring-boot:run` uses the `local` profile by default, which connects to PostgreSQL and Kafka from `docker-compose.yml`. The packaged jar has no default profile, so configure a datasource and `spring.kafka.bootstrap-servers` when running it.
 
 Check that it is running:
 
@@ -27,7 +27,7 @@ curl http://localhost:8080/actuator/health
 curl http://localhost:8080/actuator/prometheus
 ```
 
-Stop the database with `docker compose down`. Add `-v` to delete its data as well.
+Stop PostgreSQL and Kafka with `docker compose down`. Add `-v` to delete the database as well.
 
 ## API
 
@@ -91,9 +91,23 @@ Cards and payments are counted only after their database transaction commits, an
 
 ## Audit events
 
-Every new card, spend and top-up, including declined ones, also writes an event to the `outbox_event` table in the same database transaction, so an event exists exactly when the change was committed. Events contain no cardholder name.
+Every new card, spend and top-up, including declined ones, also writes an event to the `outbox_event` table in the same database transaction, so an event exists exactly when the change was committed. `OutboxPublisher` then sends it to the Kafka topic `card-events`, with the card id as the key, and sets `published_at` once Kafka has acknowledged it. Events contain no cardholder name.
 
-Nothing publishes the events yet, and the `audit_log` table is still empty. Both follow with the Kafka steps in [docs/PLAN.md](docs/PLAN.md).
+- **Delivery is at least once.** A crash at the wrong moment can send an event twice, with the same `eventId`.
+- **Events of one card are sent in order,** also with several application instances.
+- **Payments do not depend on Kafka.** If it is down, the application starts and works normally, events wait in the outbox, and publishing is retried with growing pauses of up to a minute.
+- **Cleanup:** published events are deleted after 7 days, every night at 03:00.
+
+Settings are under `audit` in `application.yml`. Set `audit.kafka.enabled` to `false` to run without Kafka; events then stay in the outbox.
+
+To watch the events locally:
+
+```bash
+docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh \
+  --bootstrap-server localhost:9092 --topic card-events --from-beginning
+```
+
+Nothing consumes the events yet, so `audit_log` is still empty. The consumer is the next part of [docs/PLAN.md](docs/PLAN.md).
 
 ## Test
 
@@ -102,7 +116,7 @@ Nothing publishes the events yet, and the `audit_log` table is still empty. Both
 ./mvnw verify   # unit and integration tests (*IT)
 ```
 
-Both need Docker. The build and the integration tests start their own PostgreSQL containers with Testcontainers, so Docker Compose does not need to be running.
+Both need Docker. The build and the integration tests start their own PostgreSQL and Kafka containers with Testcontainers, so Docker Compose does not need to be running.
 
 ## Database schema and jOOQ
 
