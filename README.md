@@ -89,6 +89,12 @@ Metrics are at `/actuator/prometheus`:
 
 Cards and payments are counted only after their database transaction commits, and replays are not counted again. `card.transactions` covers spends and top-ups, not initial balances. The timer includes replays and failed calls.
 
+## Audit events
+
+Every new card, spend and top-up, including declined ones, also writes an event to the `outbox_event` table in the same database transaction, so an event exists exactly when the change was committed. Events contain no cardholder name.
+
+Nothing publishes the events yet, and the `audit_log` table is still empty. Both follow with the Kafka steps in [docs/PLAN.md](docs/PLAN.md).
+
 ## Test
 
 ```bash

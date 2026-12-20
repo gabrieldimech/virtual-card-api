@@ -1,8 +1,10 @@
 package com.virtualcard;
 
+import static com.virtualcard.jooq.Tables.AUDIT_LOG;
 import static com.virtualcard.jooq.Tables.CARD;
 import static com.virtualcard.jooq.Tables.CARD_TRANSACTION;
 import static com.virtualcard.jooq.Tables.IDEMPOTENCY_KEY;
+import static com.virtualcard.jooq.Tables.OUTBOX_EVENT;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -37,12 +39,14 @@ class SchemaIT {
     void migrationsApply() {
         assertThat(flyway.info().applied())
                 .extracting(MigrationInfo::getScript)
-                .contains("V1__init.sql");
+                .contains("V1__init.sql", "V2__outbox_and_audit_log.sql");
         assertThat(flyway.info().pending()).isEmpty();
 
         assertThat(dsl.fetchCount(CARD)).isNotNegative();
         assertThat(dsl.fetchCount(CARD_TRANSACTION)).isNotNegative();
         assertThat(dsl.fetchCount(IDEMPOTENCY_KEY)).isNotNegative();
+        assertThat(dsl.fetchCount(OUTBOX_EVENT)).isNotNegative();
+        assertThat(dsl.fetchCount(AUDIT_LOG)).isNotNegative();
     }
 
     @Test
