@@ -66,7 +66,7 @@ class OutboxPublisherTest {
         AuditProperties properties = new AuditProperties(
                 new AuditProperties.Outbox(Duration.ofDays(7), "-"),
                 new AuditProperties.Kafka(
-                        true, "events", 1, Duration.ofMillis(500), 10, Duration.ofSeconds(1), Duration.ofSeconds(3)));
+                        true, "events", "events-dlt", 1, Duration.ofMillis(500), 10, Duration.ofSeconds(1), Duration.ofSeconds(3)));
         publisher = new OutboxPublisher(
                 outbox,
                 kafka,
@@ -129,7 +129,7 @@ class OutboxPublisherTest {
 
     @Test
     void backsOffLongerAfterEachFailureUpToTheMaximumAndResetsAfterSuccess() {
-        doThrow(UNREACHABLE).when(admin).createOrModifyTopics(any());
+        doThrow(UNREACHABLE).when(admin).createOrModifyTopics(any(), any());
 
         assertAttempts(0, true);
         assertAttempts(999, false);
@@ -148,7 +148,7 @@ class OutboxPublisherTest {
         when(outbox.lockNextBatch(anyInt())).thenThrow(new IllegalStateException("database"));
         at(9_001);
         publisher.publishPending();
-        verify(admin, never()).createOrModifyTopics(any());
+        verify(admin, never()).createOrModifyTopics(any(), any());
         assertAttempts(10_000, false);
         assertAttempts(10_001, true);
     }
@@ -157,7 +157,7 @@ class OutboxPublisherTest {
         at(millis);
         clearInvocations(admin);
         publisher.publishPending();
-        verify(admin, times(expected ? 1 : 0)).createOrModifyTopics(any());
+        verify(admin, times(expected ? 1 : 0)).createOrModifyTopics(any(), any());
         clearInvocations(admin);
     }
 

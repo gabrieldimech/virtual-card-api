@@ -1,5 +1,6 @@
 package com.virtualcard.audit.service;
 
+import static com.virtualcard.jooq.Tables.AUDIT_LOG;
 import static com.virtualcard.jooq.Tables.OUTBOX_EVENT;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
@@ -45,7 +46,8 @@ import org.testcontainers.kafka.KafkaContainer;
             "spring.kafka.producer.properties.[max.block.ms]=1000",
             "spring.kafka.producer.properties.[request.timeout.ms]=1000",
             "spring.kafka.producer.properties.[delivery.timeout.ms]=2000",
-            "spring.kafka.producer.properties.[reconnect.backoff.max.ms]=500"
+            "spring.kafka.properties.[reconnect.backoff.max.ms]=500",
+            "spring.kafka.consumer.properties.[metadata.max.age.ms]=1000"
         })
 @Import(PostgresTestConfiguration.class)
 @ExtendWith(OutputCaptureExtension.class)
@@ -110,9 +112,14 @@ class KafkaOutageIT {
         KAFKA.getDockerClient().startContainerCmd(KAFKA.getContainerId()).exec();
         awaitAllPublished(cardId);
 
-        assertThat(CardEventsReader.read("localhost:" + PORT, cardId, 3))
+        assertThat(CardEventsReader.read("localhost:" + PORT, "card-events", cardId, 3))
                 .extracting(message -> message.value().contains("CardCreated"))
                 .startsWith(true, false, false);
+
+        // The audit consumer, also started without Kafka, has caught up too
+        await().atMost(Duration.ofSeconds(60))
+                .untilAsserted(() -> assertThat(dsl.fetchCount(AUDIT_LOG, AUDIT_LOG.AGGREGATE_ID.eq(cardId)))
+                        .isEqualTo(3));
     }
 
     private void assertSpendSucceeds(UUID cardId, String expectedBalance) {

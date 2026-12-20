@@ -74,7 +74,7 @@ class OutboxPublisherIT {
 
         List<OutboxEventRecord> rows = outboxOf(cardId);
         List<ConsumerRecord<String, String>> messages =
-                CardEventsReader.read(kafka.getBootstrapServers(), cardId, 3);
+                CardEventsReader.read(kafka.getBootstrapServers(), "card-events", cardId, 3);
         assertThat(messages).hasSize(3).extracting(ConsumerRecord::key).containsOnly(cardId.toString());
         for (int i = 0; i < 3; i++) {
             JsonNode message = json.readTree(messages.get(i).value());

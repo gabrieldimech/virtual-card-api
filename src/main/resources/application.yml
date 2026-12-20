@@ -7,6 +7,16 @@ spring:
         # PostgreSQL's error detail quotes the failing row, which would put cardholder names in the log
         logServerErrorDetail: false
   kafka:
+    properties:
+      reconnect.backoff.max.ms: 10000
+    consumer:
+      group-id: virtual-card-audit
+      auto-offset-reset: earliest
+      properties:
+        # The publisher creates the topics, with the right number of partitions
+        allow.auto.create.topics: false
+        # How soon a topic created after the consumer started is noticed (default 5 minutes)
+        metadata.max.age.ms: 10000
     producer:
       acks: all
       properties:
@@ -15,7 +25,6 @@ spring:
         max.block.ms: 5000
         request.timeout.ms: 5000
         delivery.timeout.ms: 10000
-        reconnect.backoff.max.ms: 10000
     admin:
       operation-timeout: 5s
       properties:
@@ -47,9 +56,10 @@ audit:
     retention: 7d
     cleanup-cron: "0 0 3 * * *"
   kafka:
-    # When false, events stay in the outbox until publishing is switched on again
+    # When false, nothing is published or consumed, and events stay in the outbox until it is true again
     enabled: true
     topic: card-events
+    dead-letter-topic: card-events-dlt
     partitions: 3
     poll-interval: 500ms
     batch-size: 100

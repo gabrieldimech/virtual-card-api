@@ -19,13 +19,15 @@ public record AuditProperties(@NotNull @Valid Outbox outbox, @NotNull @Valid Kaf
     public record Outbox(@NotNull Duration retention, @NotBlank String cleanupCron) {}
 
     /**
-     * @param enabled whether events are published; if not, they stay in the outbox
-     * @param partitions used if the topic has to be created
+     * @param enabled whether events are published and consumed; if not, they stay in the outbox
+     * @param deadLetterTopic receives messages the audit consumer cannot process
+     * @param partitions used if the topics have to be created
      * @param initialBackoff wait after the first failed attempt, doubled after each further one
      */
     public record Kafka(
             boolean enabled,
             @NotBlank String topic,
+            @NotBlank String deadLetterTopic,
             @Positive int partitions,
             @NotNull Duration pollInterval,
             @Positive int batchSize,

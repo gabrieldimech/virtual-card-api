@@ -107,7 +107,12 @@ docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh \
   --bootstrap-server localhost:9092 --topic card-events --from-beginning
 ```
 
-Nothing consumes the events yet, so `audit_log` is still empty. The consumer is the next part of [docs/PLAN.md](docs/PLAN.md).
+`AuditConsumer` reads the topic and writes each event to the `audit_log` table. An event that arrives twice is stored once, because the event id is the primary key. A message that cannot be processed goes to the topic `card-events-dlt`: at once if it is invalid, or after about two minutes of retries if the cause may be temporary. Nothing reads that topic automatically; each message there is also logged as an error.
+
+```bash
+docker compose exec postgres psql -U virtualcard \
+  -c 'SELECT occurred_at, event_type, payload FROM audit_log ORDER BY occurred_at DESC LIMIT 10'
+```
 
 ## Test
 

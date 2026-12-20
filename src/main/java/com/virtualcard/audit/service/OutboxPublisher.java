@@ -51,7 +51,7 @@ public class OutboxPublisher {
     private final Clock clock;
 
     // Only used by the scheduler, which never runs two polls at once
-    private boolean topicReady;
+    private boolean topicsReady;
     private Duration backoff = Duration.ZERO;
     private Instant retryAt = Instant.MIN;
 
@@ -79,7 +79,7 @@ public class OutboxPublisher {
             return;
         }
         try {
-            createTopicIfNeeded();
+            createTopicsIfNeeded();
             Batch batch;
             do {
                 batch = transaction.execute(status -> publishBatch());
@@ -106,14 +106,15 @@ public class OutboxPublisher {
      * Done here rather than at startup, so the application starts without Kafka. It also detects an outage before a
      * database transaction is opened.
      */
-    private void createTopicIfNeeded() {
-        if (!topicReady) {
-            NewTopic topic = TopicBuilder.name(properties.topic())
-                    .partitions(properties.partitions())
-                    .build();
-            admin.createOrModifyTopics(topic);
-            topicReady = true;
+    private void createTopicsIfNeeded() {
+        if (!topicsReady) {
+            admin.createOrModifyTopics(topic(properties.topic()), topic(properties.deadLetterTopic()));
+            topicsReady = true;
         }
+    }
+
+    private NewTopic topic(String name) {
+        return TopicBuilder.name(name).partitions(properties.partitions()).build();
     }
 
     /** The rows stay locked until the commit, so no other instance sends them at the same time. */
@@ -158,7 +159,7 @@ public class OutboxPublisher {
             backoff = properties.maxBackoff();
         }
         retryAt = clock.instant().plus(backoff);
-        topicReady = false;
+        topicsReady = false;
         log.warn("Outbox publishing failed: retryIn={} cause={}", backoff, describe(failure));
     }
 
