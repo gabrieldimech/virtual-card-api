@@ -3,6 +3,7 @@ package com.virtualcard.card.service;
 import com.virtualcard.card.domain.Card;
 import com.virtualcard.card.domain.CardNotFoundException;
 import com.virtualcard.card.domain.CardStatus;
+import com.virtualcard.card.domain.InvalidStatusTransitionException;
 import com.virtualcard.card.persistence.CardRepository;
 import com.virtualcard.idempotency.domain.IdempotentOperation;
 import com.virtualcard.idempotency.domain.RequestHash;
@@ -66,6 +67,18 @@ public class CardService {
     public List<Transaction> listTransactions(UUID cardId, int page, int size) {
         getCard(cardId);
         return transactions.findByCardId(cardId, page, size);
+    }
+
+    /**
+     * Blocks, unblocks or closes the card. Setting the current status again changes nothing, so this is safe to
+     * repeat without an idempotency key.
+     *
+     * @throws CardNotFoundException if the card does not exist
+     * @throws InvalidStatusTransitionException if the transition is not allowed
+     */
+    public Card changeStatus(UUID cardId, CardStatus target) {
+        return cards.changeStatusIfAllowed(cardId, target)
+                .orElseThrow(() -> new InvalidStatusTransitionException(getCard(cardId).status(), target));
     }
 
     private IdempotentOutcome<Card> insertCard(CreateCardCommand command) {

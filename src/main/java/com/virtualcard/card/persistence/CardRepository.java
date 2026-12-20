@@ -8,6 +8,8 @@ import com.virtualcard.common.domain.MoneyUtil;
 import com.virtualcard.jooq.tables.records.CardRecord;
 import java.math.BigDecimal;
 import java.time.ZoneOffset;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.jooq.DSLContext;
@@ -72,6 +74,31 @@ public class CardRepository {
                 .returning(CARD.BALANCE)
                 .fetchOptional()
                 .map(CardRecord::getBalance);
+    }
+
+    /**
+     * Moves the card to the target status if its current status allows it. The check and the change are one
+     * statement, so a concurrent change cannot reopen a closed card. A card already in the target status is
+     * returned unchanged.
+     *
+     * @return the card as it is now, or empty if it is missing or the transition is not allowed
+     */
+    public Optional<Card> changeStatusIfAllowed(UUID id, CardStatus target) {
+        List<String> allowedFrom = Arrays.stream(CardStatus.values())
+                .filter(status -> status == target || status.canTransitionTo(target))
+                .map(CardStatus::name)
+                .toList();
+        return dsl.update(CARD)
+                .set(CARD.STATUS, target.name())
+                .set(
+                        CARD.UPDATED_AT,
+                        DSL.when(CARD.STATUS.eq(target.name()), CARD.UPDATED_AT)
+                                .otherwise(DSL.currentOffsetDateTime()))
+                .where(CARD.ID.eq(id))
+                .and(CARD.STATUS.in(allowedFrom))
+                .returning()
+                .fetchOptional()
+                .map(CardRepository::toCard);
     }
 
     private static Card toCard(CardRecord row) {

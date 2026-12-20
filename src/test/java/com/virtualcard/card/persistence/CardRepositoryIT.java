@@ -123,6 +123,46 @@ class CardRepositoryIT {
         assertThat(cards.findById(card.id())).contains(card);
     }
 
+    @ParameterizedTest
+    @CsvSource({"ACTIVE, BLOCKED", "BLOCKED, ACTIVE", "ACTIVE, CLOSED", "BLOCKED, CLOSED"})
+    void changesStatusWhenAllowed(CardStatus from, CardStatus to) {
+        Card card = insert("100.00", from);
+        Card other = insert("100.00", from);
+
+        Card changed = cards.changeStatusIfAllowed(card.id(), to).orElseThrow();
+
+        assertThat(changed.status()).isEqualTo(to);
+        assertThat(changed.balance()).isEqualTo(card.balance());
+        assertThat(changed.updatedAt()).isAfter(CREATED);
+        assertThat(cards.findById(card.id())).contains(changed);
+        assertThat(cards.findById(other.id())).contains(other);
+    }
+
+    @ParameterizedTest
+    @EnumSource(CardStatus.class)
+    void changingToTheCurrentStatusReturnsTheCardUnchanged(CardStatus status) {
+        Card card = insert("100.00", status);
+
+        assertThat(cards.changeStatusIfAllowed(card.id(), status)).contains(card);
+
+        assertThat(cards.findById(card.id())).contains(card);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = CardStatus.class, names = "CLOSED", mode = EnumSource.Mode.EXCLUDE)
+    void closedCardCannotBeReopened(CardStatus to) {
+        Card card = insert("100.00", CardStatus.CLOSED);
+
+        assertThat(cards.changeStatusIfAllowed(card.id(), to)).isEmpty();
+
+        assertThat(cards.findById(card.id())).contains(card);
+    }
+
+    @Test
+    void changeStatusIsEmptyForUnknownCard() {
+        assertThat(cards.changeStatusIfAllowed(UUID.randomUUID(), CardStatus.BLOCKED)).isEmpty();
+    }
+
     private Card insert(String balance, CardStatus status) {
         Card card = card(balance, status);
         cards.insert(card);

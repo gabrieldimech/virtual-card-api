@@ -12,6 +12,7 @@ import static org.mockito.Mockito.when;
 import com.virtualcard.card.domain.Card;
 import com.virtualcard.card.domain.CardNotFoundException;
 import com.virtualcard.card.domain.CardStatus;
+import com.virtualcard.card.domain.InvalidStatusTransitionException;
 import com.virtualcard.card.persistence.CardRepository;
 import com.virtualcard.idempotency.domain.IdempotentOperation;
 import com.virtualcard.idempotency.service.IdempotencyService;
@@ -168,6 +169,35 @@ class CardServiceTest {
                 .isThrownBy(() -> service.listTransactions(id, 0, 10));
 
         verifyNoInteractions(transactions);
+    }
+
+    @Test
+    void changeStatusReturnsTheChangedCard() {
+        Card card = card();
+        when(cards.changeStatusIfAllowed(card.id(), CardStatus.ACTIVE)).thenReturn(Optional.of(card));
+
+        assertThat(service.changeStatus(card.id(), CardStatus.ACTIVE)).isEqualTo(card);
+    }
+
+    @Test
+    void changeStatusThrowsWhenTransitionIsNotAllowed() {
+        Card closed = new Card(UUID.randomUUID(), "Test Cardholder", BigDecimal.TEN, CardStatus.CLOSED, NOW, NOW);
+        when(cards.changeStatusIfAllowed(closed.id(), CardStatus.ACTIVE)).thenReturn(Optional.empty());
+        when(cards.findById(closed.id())).thenReturn(Optional.of(closed));
+
+        assertThatExceptionOfType(InvalidStatusTransitionException.class)
+                .isThrownBy(() -> service.changeStatus(closed.id(), CardStatus.ACTIVE))
+                .withMessage("Card status cannot change from CLOSED to ACTIVE");
+    }
+
+    @Test
+    void changeStatusThrowsWhenCardMissing() {
+        UUID id = UUID.randomUUID();
+        when(cards.changeStatusIfAllowed(id, CardStatus.BLOCKED)).thenReturn(Optional.empty());
+        when(cards.findById(id)).thenReturn(Optional.empty());
+
+        assertThatExceptionOfType(CardNotFoundException.class)
+                .isThrownBy(() -> service.changeStatus(id, CardStatus.BLOCKED));
     }
 
     private IdempotentOutcome<Card> runCreateAction(CreateCardCommand command) {

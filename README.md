@@ -2,7 +2,7 @@
 
 REST service for issuing virtual cards. Built with Java 21, Spring Boot, jOOQ, Flyway and PostgreSQL.
 
-The database schema, domain model, repositories and services are in place, but there are no card endpoints yet. See [docs/PLAN.md](docs/PLAN.md) for the roadmap.
+Cards can be created, topped up, spent from, blocked and closed, with a full transaction history. See [docs/PLAN.md](docs/PLAN.md) for the roadmap.
 
 ## Prerequisites
 
@@ -28,6 +28,49 @@ curl http://localhost:8080/actuator/prometheus
 ```
 
 Stop the database with `docker compose down`. Add `-v` to delete its data as well.
+
+## API
+
+Interactive documentation is at http://localhost:8080/swagger-ui/index.html while the application is running.
+
+| Method and path | Purpose | Idempotency key |
+|---|---|---|
+| `POST /api/v1/cards` | Create a card | Required |
+| `GET /api/v1/cards/{id}` | Card details and balance | |
+| `PATCH /api/v1/cards/{id}/status` | Block, unblock or close | |
+| `POST /api/v1/cards/{id}/spend` | Spend | Required |
+| `POST /api/v1/cards/{id}/top-ups` | Top up | Required |
+| `GET /api/v1/cards/{id}/transactions?page=0&size=20` | History, newest first | |
+
+```bash
+curl -i http://localhost:8080/api/v1/cards \
+  -H 'Content-Type: application/json' -H "Idempotency-Key: $(uuidgen)" \
+  -d '{"cardholderName": "Jane Doe", "initialBalance": 100.00}'
+
+CARD=<id from the response>
+
+curl -i http://localhost:8080/api/v1/cards/$CARD/spend \
+  -H 'Content-Type: application/json' -H "Idempotency-Key: $(uuidgen)" \
+  -d '{"amount": 30.25}'
+
+curl -i -X PATCH http://localhost:8080/api/v1/cards/$CARD/status \
+  -H 'Content-Type: application/json' -d '{"status": "BLOCKED"}'
+
+curl http://localhost:8080/api/v1/cards/$CARD/transactions
+```
+
+Repeating a request with the same key returns the original response without moving money again.
+
+Errors use the RFC 9457 problem format:
+
+| Status | Meaning |
+|---|---|
+| 400 | Invalid request or missing `Idempotency-Key` |
+| 404 | Unknown card |
+| 409 | Key already used for a different request, or status change not allowed |
+| 422 | Payment declined: `INSUFFICIENT_FUNDS` or `CARD_NOT_ACTIVE` |
+
+Amounts have at most two decimal places. The largest amount per request is set by `virtual-card.limits` in `application.yml`, 10,000 by default.
 
 ## Test
 

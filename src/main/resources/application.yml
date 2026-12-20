@@ -8,6 +8,13 @@ management:
       exposure:
         include: health,info,prometheus
 
+# Largest amount accepted in one request
+virtual-card:
+  limits:
+    max-initial-balance: 10000.00
+    max-spend: 10000.00
+    max-top-up: 10000.00
+
 ---
 # Local development against docker-compose.yml
 spring:
