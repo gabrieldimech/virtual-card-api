@@ -1,11 +1,32 @@
+server:
+  # X-Forwarded-For is only believed if the connection comes from one of internal-proxies. Set it explicitly, since
+  # the default trusts every private network.
+  forward-headers-strategy: native
+  tomcat:
+    remoteip:
+      internal-proxies: 127.0.0.0/8, ::1/128
+    # How long a client may take to send its request line and headers, against slow connections
+    connection-timeout: 10s
+    keep-alive-timeout: 60s
+
 spring:
   application:
     name: virtual-card-api
   datasource:
     hikari:
+      # Per application instance. PostgreSQL accepts 100 connections by default.
+      maximum-pool-size: 10
+      # Fail soon rather than queue for the default 30 s when the database cannot keep up
+      connection-timeout: 3000
+      validation-timeout: 1000
       data-source-properties:
         # PostgreSQL's error detail quotes the failing row, which would put cardholder names in the log
         logServerErrorDetail: false
+        # Seconds to establish a connection
+        connectTimeout: 5
+  transaction:
+    # Must be longer than a batch of events may wait for Kafka
+    default-timeout: 30s
   kafka:
     properties:
       reconnect.backoff.max.ms: 10000
@@ -50,6 +71,19 @@ virtual-card:
     max-initial-balance: 10000.00
     max-spend: 10000.00
     max-top-up: 10000.00
+  max-request-size: 16KB
+  rate-limit:
+    # A client is an API key (X-Api-Key), or an IP address if it sends none
+    per-client:
+      burst: 100
+      requests: 50
+      period: 1s
+    # For all API keys from one IP address together
+    per-ip:
+      burst: 1000
+      requests: 500
+      period: 1s
+    max-tracked: 100000
   expiry:
     # How long a new card can be used, such as 3y or 18m (months)
     validity: 3y

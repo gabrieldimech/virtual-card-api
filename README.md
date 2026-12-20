@@ -69,8 +69,22 @@ Errors use the RFC 9457 problem format:
 | 404 | Unknown card |
 | 409 | Key already used for a different request, or status change not allowed |
 | 422 | Payment declined: `INSUFFICIENT_FUNDS`, `CARD_NOT_ACTIVE` or `CARD_EXPIRED` |
+| 413 | Request body over 16 KB |
+| 429 | Too many requests; `Retry-After` says how many seconds to wait |
 
 Amounts have at most two decimal places. The largest amount per request is set by `virtual-card.limits` in `application.yml`, 10,000 by default.
+
+## Rate limiting
+
+Each client can send 100 requests at once and 50 per second after that. A client is identified by its `X-Api-Key` header, or by its IP address if it sends none. Beyond the limit it gets a 429. The request was not processed, so it can be repeated with the same `Idempotency-Key`.
+
+API keys are not checked, so anyone could send a new one each time. All keys from one IP address therefore also share a limit, ten times higher. `/actuator/health` is not limited, so health probes keep working.
+
+The limits are under `virtual-card.rate-limit` in `application.yml`.
+
+- **Behind a proxy or load balancer,** add its address to `server.tomcat.remoteip.internal-proxies`. `X-Forwarded-For` is believed only from those addresses, because anyone can send that header. Without it, all clients behind the proxy share one IP address. By default, only the local machine is trusted.
+- **With several application instances,** each one counts separately, so the real limit is higher. An API gateway or buckets in Redis, which Bucket4j supports, would share the count.
+- **In production,** limits should be tied to authenticated clients. IP addresses can be shared by many users, or changed by an attacker.
 
 ## Card expiry
 
