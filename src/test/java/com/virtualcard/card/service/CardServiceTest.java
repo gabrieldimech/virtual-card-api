@@ -25,6 +25,7 @@ import com.virtualcard.transaction.persistence.TransactionRepository;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.Period;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
@@ -43,6 +44,8 @@ import org.springframework.context.ApplicationEventPublisher;
 class CardServiceTest {
 
     private static final Instant NOW = Instant.parse("2026-01-01T10:00:00Z");
+    private static final Instant EXPIRES = Instant.parse("2028-07-01T10:00:00Z");
+    private static final CardExpiryProperties EXPIRY = new CardExpiryProperties(Period.ofMonths(30), "-", 10);
     private static final String KEY = "key-1";
 
     @Mock
@@ -67,7 +70,7 @@ class CardServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new CardService(cards, transactions, idempotency, events, Clock.fixed(NOW, ZoneOffset.UTC));
+        service = new CardService(cards, transactions, idempotency, events, EXPIRY, Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     @Test
@@ -77,7 +80,7 @@ class CardServiceTest {
         Card card = outcome.result();
         assertThat(card)
                 .isEqualTo(new Card(
-                        card.id(), "Test Cardholder", new BigDecimal("100.00"), CardStatus.ACTIVE, NOW, NOW));
+                        card.id(), "Test Cardholder", new BigDecimal("100.00"), CardStatus.ACTIVE, NOW, NOW, EXPIRES));
         assertThat(outcome.responseStatus()).isEqualTo(201);
         assertThat(outcome.resourceId()).isEqualTo(card.id());
         verify(cards).insert(card);
@@ -187,7 +190,7 @@ class CardServiceTest {
 
     @Test
     void changeStatusThrowsWhenTransitionIsNotAllowed() {
-        Card closed = new Card(UUID.randomUUID(), "Test Cardholder", BigDecimal.TEN, CardStatus.CLOSED, NOW, NOW);
+        Card closed = new Card(UUID.randomUUID(), "Test Cardholder", BigDecimal.TEN, CardStatus.CLOSED, NOW, NOW, EXPIRES);
         when(cards.changeStatusIfAllowed(closed.id(), CardStatus.ACTIVE)).thenReturn(Optional.empty());
         when(cards.findById(closed.id())).thenReturn(Optional.of(closed));
 
@@ -231,6 +234,6 @@ class CardServiceTest {
     }
 
     private static Card card() {
-        return new Card(UUID.randomUUID(), "Test Cardholder", BigDecimal.TEN, CardStatus.ACTIVE, NOW, NOW);
+        return new Card(UUID.randomUUID(), "Test Cardholder", BigDecimal.TEN, CardStatus.ACTIVE, NOW, NOW, EXPIRES);
     }
 }

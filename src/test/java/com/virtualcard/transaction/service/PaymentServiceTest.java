@@ -83,14 +83,14 @@ class PaymentServiceTest {
 
     @Test
     void approvedSpendRecordsSuccessfulRow() {
-        when(cards.debitIfAllowed(CARD_ID, AMOUNT)).thenReturn(Optional.of(new BigDecimal("70.00")));
+        when(cards.debitIfAllowed(CARD_ID, AMOUNT, NOW)).thenReturn(Optional.of(new BigDecimal("70.00")));
 
         assertApproved(runSpend(), TransactionType.SPEND, "70.00");
     }
 
     @Test
     void approvedTopUpRecordsSuccessfulRow() {
-        when(cards.creditIfActive(CARD_ID, AMOUNT)).thenReturn(Optional.of(new BigDecimal("130.00")));
+        when(cards.creditIfAllowed(CARD_ID, AMOUNT, NOW)).thenReturn(Optional.of(new BigDecimal("130.00")));
 
         assertApproved(runTopUp(), TransactionType.TOP_UP, "130.00");
     }
@@ -241,6 +241,6 @@ class PaymentServiceTest {
     }
 
     private static Card card(String balance, CardStatus status) {
-        return new Card(CARD_ID, "Test Cardholder", new BigDecimal(balance), status, NOW, NOW);
+        return new Card(CARD_ID, "Test Cardholder", new BigDecimal(balance), status, NOW, NOW, NOW.plusSeconds(1));
     }
 }

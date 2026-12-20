@@ -19,6 +19,7 @@ import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
@@ -59,7 +60,7 @@ public class PaymentService {
     }
 
     /**
-     * Takes the amount from the card, or declines if the card is not ACTIVE or is short of funds.
+     * Takes the amount from the card, or declines if the card has expired, is not ACTIVE or is short of funds.
      *
      * @throws IllegalArgumentException if the amount is not a valid positive amount
      * @throws CardNotFoundException if the card does not exist
@@ -73,16 +74,19 @@ public class PaymentService {
                 IdempotentOperation.SPEND,
                 cardId,
                 debit,
-                () -> apply(
-                        cardId,
-                        TransactionType.SPEND,
-                        debit,
-                        cards.debitIfAllowed(cardId, debit),
-                        card -> reasonFrom(card.debit(debit), DeclineReason.INSUFFICIENT_FUNDS)));
+                () -> {
+                    Instant now = clock.instant();
+                    return apply(
+                            cardId,
+                            TransactionType.SPEND,
+                            debit,
+                            cards.debitIfAllowed(cardId, debit, now),
+                            card -> reasonFrom(card.debit(debit, now), DeclineReason.INSUFFICIENT_FUNDS));
+                });
     }
 
     /**
-     * Adds the amount to the card, or declines if the card is not ACTIVE.
+     * Adds the amount to the card, or declines if the card has expired or is not ACTIVE.
      *
      * @throws IllegalArgumentException if the amount is not a valid positive amount
      * @throws CardNotFoundException if the card does not exist
@@ -96,12 +100,15 @@ public class PaymentService {
                 IdempotentOperation.TOP_UP,
                 cardId,
                 credit,
-                () -> apply(
-                        cardId,
-                        TransactionType.TOP_UP,
-                        credit,
-                        cards.creditIfActive(cardId, credit),
-                        card -> reasonFrom(card.credit(credit), DeclineReason.CARD_NOT_ACTIVE)));
+                () -> {
+                    Instant now = clock.instant();
+                    return apply(
+                            cardId,
+                            TransactionType.TOP_UP,
+                            credit,
+                            cards.creditIfAllowed(cardId, credit, now),
+                            card -> reasonFrom(card.credit(credit, now), DeclineReason.CARD_NOT_ACTIVE));
+                });
     }
 
     /** The timer covers the whole call, including the commit, for every outcome: replays and failures too. */

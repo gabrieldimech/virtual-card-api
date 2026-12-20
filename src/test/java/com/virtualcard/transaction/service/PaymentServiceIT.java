@@ -23,6 +23,7 @@ import com.virtualcard.transaction.service.PaymentResult.Approved;
 import com.virtualcard.transaction.service.PaymentResult.Declined;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -86,8 +87,9 @@ class PaymentServiceIT {
     @EnumSource(value = CardStatus.class, names = "ACTIVE", mode = EnumSource.Mode.EXCLUDE)
     void spendAndTopUpAreDeclinedOnInactiveCard(CardStatus status) {
         UUID cardId = UUID.randomUUID();
-        Instant now = Instant.parse("2026-01-01T10:00:00Z");
-        cards.insert(new Card(cardId, "Test Cardholder", new BigDecimal("100.00"), status, now, now));
+        Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS);
+        Instant expires = now.plus(1, ChronoUnit.DAYS);
+        cards.insert(new Card(cardId, "Test Cardholder", new BigDecimal("100.00"), status, now, now, expires));
 
         Declined spend = (Declined) payments.spend(cardId, BigDecimal.ONE, newKey());
         Declined topUp = (Declined) payments.topUp(cardId, BigDecimal.ONE, newKey());

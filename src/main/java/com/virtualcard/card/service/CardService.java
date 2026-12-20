@@ -16,6 +16,7 @@ import com.virtualcard.transaction.domain.TransactionType;
 import com.virtualcard.transaction.persistence.TransactionRepository;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -34,6 +35,7 @@ public class CardService {
     private final TransactionRepository transactions;
     private final IdempotencyService idempotency;
     private final ApplicationEventPublisher events;
+    private final CardExpiryProperties expiry;
     private final Clock clock;
 
     public CardService(
@@ -41,11 +43,13 @@ public class CardService {
             TransactionRepository transactions,
             IdempotencyService idempotency,
             ApplicationEventPublisher events,
+            CardExpiryProperties expiry,
             Clock clock) {
         this.cards = cards;
         this.transactions = transactions;
         this.idempotency = idempotency;
         this.events = events;
+        this.expiry = expiry;
         this.clock = clock;
     }
 
@@ -100,8 +104,16 @@ public class CardService {
 
     private IdempotentOutcome<Card> insertCard(CreateCardCommand command) {
         Instant now = clock.instant();
+        Instant expiresAt =
+                now.atOffset(ZoneOffset.UTC).plus(expiry.validity()).toInstant();
         Card card = new Card(
-                UUID.randomUUID(), command.cardholderName(), command.initialBalance(), CardStatus.ACTIVE, now, now);
+                UUID.randomUUID(),
+                command.cardholderName(),
+                command.initialBalance(),
+                CardStatus.ACTIVE,
+                now,
+                now,
+                expiresAt);
         cards.insert(card);
         // Ledger amounts must be positive. Without a row, the ledger still sums to the zero balance.
         if (card.balance().signum() > 0) {

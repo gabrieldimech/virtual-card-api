@@ -61,7 +61,8 @@ class CardControllerTest {
                 .andExpect(jsonPath("$.cardholderName").value("Test Cardholder"))
                 .andExpect(jsonPath("$.balance").value(100.50))
                 .andExpect(jsonPath("$.status").value("ACTIVE"))
-                .andExpect(jsonPath("$.createdAt").value("2026-01-01T10:00:00Z"));
+                .andExpect(jsonPath("$.createdAt").value("2026-01-01T10:00:00Z"))
+                .andExpect(jsonPath("$.expiresAt").value("2029-01-01T10:00:00Z"));
     }
 
     @ParameterizedTest
@@ -229,6 +230,6 @@ class CardControllerTest {
     }
 
     private static Card card(CardStatus status) {
-        return new Card(ID, "Test Cardholder", new BigDecimal("100.50"), status, NOW, NOW);
+        return new Card(ID, "Test Cardholder", new BigDecimal("100.50"), status, NOW, NOW, Instant.parse("2029-01-01T10:00:00Z"));
     }
 }

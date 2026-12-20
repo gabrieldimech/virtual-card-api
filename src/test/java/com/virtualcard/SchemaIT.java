@@ -9,6 +9,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.math.BigDecimal;
+import java.time.OffsetDateTime;
 import java.util.UUID;
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.MigrationInfo;
@@ -39,7 +40,8 @@ class SchemaIT {
     void migrationsApply() {
         assertThat(flyway.info().applied())
                 .extracting(MigrationInfo::getScript)
-                .contains("V1__init.sql", "V2__outbox_and_audit_log.sql", "V3__outbox_order_per_aggregate.sql");
+                .contains("V1__init.sql", "V2__outbox_and_audit_log.sql", "V3__outbox_order_per_aggregate.sql",
+                        "V4__card_expiry.sql");
         assertThat(flyway.info().pending()).isEmpty();
 
         assertThat(dsl.fetchCount(CARD)).isNotNegative();
@@ -115,6 +117,7 @@ class SchemaIT {
                 .set(CARD.CARDHOLDER_NAME, "Test Cardholder")
                 .set(CARD.BALANCE, new BigDecimal(balance))
                 .set(CARD.STATUS, "ACTIVE")
+                .set(CARD.EXPIRES_AT, OffsetDateTime.now().plusYears(1))
                 .execute();
         return id;
     }

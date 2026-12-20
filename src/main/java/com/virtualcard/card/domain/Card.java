@@ -7,8 +7,18 @@ import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
 
+/**
+ * @param expiresAt the card cannot be used from this moment on. Null only for a replayed creation result that was
+ *     stored before cards had an expiry date; every card in the database has one.
+ */
 public record Card(
-        UUID id, String cardholderName, BigDecimal balance, CardStatus status, Instant createdAt, Instant updatedAt) {
+        UUID id,
+        String cardholderName,
+        BigDecimal balance,
+        CardStatus status,
+        Instant createdAt,
+        Instant updatedAt,
+        Instant expiresAt) {
 
     public Card {
         Objects.requireNonNull(id, "id must not be null");
@@ -25,13 +35,21 @@ public record Card(
         }
     }
 
+    public boolean isExpired(Instant now) {
+        return expiresAt != null && !now.isBefore(expiresAt);
+    }
+
     /**
-     * Evaluates taking an amount from the card. An inactive card is declined before funds are checked.
+     * Evaluates taking an amount from the card. An expired or inactive card is declined before funds are checked.
+     * Expiry comes first, so the reason is the same before and after the expiry job closes the card.
      *
      * @throws IllegalArgumentException if the amount is not a valid positive amount
      */
-    public BalanceChange debit(BigDecimal amount) {
+    public BalanceChange debit(BigDecimal amount, Instant now) {
         BigDecimal debit = MoneyUtil.requirePositive(amount);
+        if (isExpired(now)) {
+            return new BalanceChange.Declined(DeclineReason.CARD_EXPIRED);
+        }
         if (status != CardStatus.ACTIVE) {
             return new BalanceChange.Declined(DeclineReason.CARD_NOT_ACTIVE);
         }
@@ -46,8 +64,11 @@ public record Card(
      *
      * @throws IllegalArgumentException if the amount is not a valid positive amount
      */
-    public BalanceChange credit(BigDecimal amount) {
+    public BalanceChange credit(BigDecimal amount, Instant now) {
         BigDecimal credit = MoneyUtil.requirePositive(amount);
+        if (isExpired(now)) {
+            return new BalanceChange.Declined(DeclineReason.CARD_EXPIRED);
+        }
         if (status != CardStatus.ACTIVE) {
             return new BalanceChange.Declined(DeclineReason.CARD_NOT_ACTIVE);
         }
@@ -67,6 +88,6 @@ public record Card(
         if (!status.canTransitionTo(target)) {
             throw new InvalidStatusTransitionException(status, target);
         }
-        return new Card(id, cardholderName, balance, target, createdAt, now);
+        return new Card(id, cardholderName, balance, target, createdAt, now, expiresAt);
     }
 }

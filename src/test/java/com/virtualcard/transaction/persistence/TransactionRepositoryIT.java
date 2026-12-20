@@ -140,7 +140,9 @@ class TransactionRepositoryIT {
 
     private UUID insertCard() {
         UUID id = UUID.randomUUID();
-        cards.insert(new Card(id, "Test Cardholder", new BigDecimal("100.00"), CardStatus.ACTIVE, START, START));
+        Instant expires = Instant.parse("2029-01-01T10:00:00Z");
+        cards.insert(new Card(
+                id, "Test Cardholder", new BigDecimal("100.00"), CardStatus.ACTIVE, START, START, expires));
         return id;
     }
 

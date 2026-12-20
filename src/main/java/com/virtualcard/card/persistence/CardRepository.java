@@ -7,11 +7,13 @@ import com.virtualcard.card.domain.CardStatus;
 import com.virtualcard.common.domain.MoneyUtil;
 import com.virtualcard.jooq.tables.records.CardRecord;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.impl.DSL;
 import org.springframework.stereotype.Repository;
@@ -33,6 +35,7 @@ public class CardRepository {
                 .set(CARD.STATUS, card.status().name())
                 .set(CARD.CREATED_AT, card.createdAt().atOffset(ZoneOffset.UTC))
                 .set(CARD.UPDATED_AT, card.updatedAt().atOffset(ZoneOffset.UTC))
+                .set(CARD.EXPIRES_AT, card.expiresAt().atOffset(ZoneOffset.UTC))
                 .execute();
     }
 
@@ -41,18 +44,18 @@ public class CardRepository {
     }
 
     /**
-     * Takes the amount from the card if it is ACTIVE and has enough funds. The check and the change are one
+     * Takes the amount from the card if it is ACTIVE, not expired and has enough funds. The check and the change are one
      * statement, so concurrent debits cannot overdraw the card.
      *
-     * @return the new balance, or empty if the card is missing, not ACTIVE or short of funds
+     * @return the new balance, or empty if the card is missing, not ACTIVE, expired or short of funds
      */
-    public Optional<BigDecimal> debitIfAllowed(UUID id, BigDecimal amount) {
+    public Optional<BigDecimal> debitIfAllowed(UUID id, BigDecimal amount, Instant now) {
         BigDecimal debit = MoneyUtil.requirePositive(amount);
         return dsl.update(CARD)
                 .set(CARD.BALANCE, CARD.BALANCE.minus(debit))
                 .set(CARD.UPDATED_AT, DSL.currentOffsetDateTime())
                 .where(CARD.ID.eq(id))
-                .and(CARD.STATUS.eq(CardStatus.ACTIVE.name()))
+                .and(isUsable(now))
                 .and(CARD.BALANCE.ge(debit))
                 .returning(CARD.BALANCE)
                 .fetchOptional()
@@ -60,17 +63,17 @@ public class CardRepository {
     }
 
     /**
-     * Adds the amount to the card if it is ACTIVE.
+     * Adds the amount to the card if it is ACTIVE and not expired.
      *
-     * @return the new balance, or empty if the card is missing or not ACTIVE
+     * @return the new balance, or empty if the card is missing, not ACTIVE or expired
      */
-    public Optional<BigDecimal> creditIfActive(UUID id, BigDecimal amount) {
+    public Optional<BigDecimal> creditIfAllowed(UUID id, BigDecimal amount, Instant now) {
         BigDecimal credit = MoneyUtil.requirePositive(amount);
         return dsl.update(CARD)
                 .set(CARD.BALANCE, CARD.BALANCE.plus(credit))
                 .set(CARD.UPDATED_AT, DSL.currentOffsetDateTime())
                 .where(CARD.ID.eq(id))
-                .and(CARD.STATUS.eq(CardStatus.ACTIVE.name()))
+                .and(isUsable(now))
                 .returning(CARD.BALANCE)
                 .fetchOptional()
                 .map(CardRecord::getBalance);
@@ -101,6 +104,34 @@ public class CardRepository {
                 .map(CardRepository::toCard);
     }
 
+    /**
+     * Closes up to {@code limit} expired cards that are not CLOSED yet. Skips cards that are locked, for example by
+     * a payment, rather than waiting for them. Call it in a transaction, which holds the locks.
+     *
+     * @return how many cards were closed
+     */
+    public int closeExpired(Instant now, int limit) {
+        List<UUID> expired = dsl.select(CARD.ID)
+                .from(CARD)
+                // Inlined, so PostgreSQL can tell that the partial index applies
+                .where(CARD.STATUS.ne(DSL.inline(CardStatus.CLOSED.name())))
+                .and(CARD.EXPIRES_AT.le(now.atOffset(ZoneOffset.UTC)))
+                .orderBy(CARD.EXPIRES_AT)
+                .limit(limit)
+                .forUpdate()
+                .skipLocked()
+                .fetch(CARD.ID);
+        return dsl.update(CARD)
+                .set(CARD.STATUS, CardStatus.CLOSED.name())
+                .set(CARD.UPDATED_AT, DSL.currentOffsetDateTime())
+                .where(CARD.ID.in(expired))
+                .execute();
+    }
+
+    private static Condition isUsable(Instant now) {
+        return CARD.STATUS.eq(CardStatus.ACTIVE.name()).and(CARD.EXPIRES_AT.gt(now.atOffset(ZoneOffset.UTC)));
+    }
+
     private static Card toCard(CardRecord row) {
         return new Card(
                 row.getId(),
@@ -108,6 +139,7 @@ public class CardRepository {
                 row.getBalance(),
                 CardStatus.valueOf(row.getStatus()),
                 row.getCreatedAt().toInstant(),
-                row.getUpdatedAt().toInstant());
+                row.getUpdatedAt().toInstant(),
+                row.getExpiresAt().toInstant());
     }
 }

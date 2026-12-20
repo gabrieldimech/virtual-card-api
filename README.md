@@ -68,9 +68,17 @@ Errors use the RFC 9457 problem format:
 | 400 | Invalid request or missing `Idempotency-Key` |
 | 404 | Unknown card |
 | 409 | Key already used for a different request, or status change not allowed |
-| 422 | Payment declined: `INSUFFICIENT_FUNDS` or `CARD_NOT_ACTIVE` |
+| 422 | Payment declined: `INSUFFICIENT_FUNDS`, `CARD_NOT_ACTIVE` or `CARD_EXPIRED` |
 
 Amounts have at most two decimal places. The largest amount per request is set by `virtual-card.limits` in `application.yml`, 10,000 by default.
+
+## Card expiry
+
+A card can be used until its `expiresAt`, three years after it was created. From that moment spends and top-ups are declined with `CARD_EXPIRED`. An hourly job then sets expired cards to `CLOSED`, in batches. Until it has run, an expired card may still show as `ACTIVE`, but it cannot be used.
+
+The validity, schedule and batch size are under `virtual-card.expiry` in `application.yml`. A new validity applies to new cards only.
+
+With several application instances, the job runs on each of them. That is safe, because they skip each other's cards, but redundant. [ShedLock](https://github.com/lukas-krecan/ShedLock) would limit it to one instance at a time.
 
 ## Logs and metrics
 

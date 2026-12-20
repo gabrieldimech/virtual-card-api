@@ -3,6 +3,7 @@ package com.virtualcard.card.domain;
 import static com.virtualcard.card.domain.CardStatus.ACTIVE;
 import static com.virtualcard.card.domain.CardStatus.BLOCKED;
 import static com.virtualcard.card.domain.CardStatus.CLOSED;
+import static com.virtualcard.transaction.domain.DeclineReason.CARD_EXPIRED;
 import static com.virtualcard.transaction.domain.DeclineReason.CARD_NOT_ACTIVE;
 import static com.virtualcard.transaction.domain.DeclineReason.INSUFFICIENT_FUNDS;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -28,6 +29,7 @@ class CardTest {
     private static final UUID ID = UUID.randomUUID();
     private static final Instant CREATED = Instant.parse("2026-01-01T10:00:00Z");
     private static final Instant LATER = Instant.parse("2026-01-02T10:00:00Z");
+    private static final Instant EXPIRES = Instant.parse("2029-01-01T10:00:00Z");
 
     @Nested
     class Creation {
@@ -48,7 +50,7 @@ class CardTest {
         @ValueSource(strings = {"", "   "})
         void rejectsBlankCardholderName(String name) {
             assertThatIllegalArgumentException()
-                    .isThrownBy(() -> new Card(ID, name, BigDecimal.TEN, ACTIVE, CREATED, CREATED))
+                    .isThrownBy(() -> new Card(ID, name, BigDecimal.TEN, ACTIVE, CREATED, CREATED, EXPIRES))
                     .withMessageContaining("cardholderName");
         }
     }
@@ -59,37 +61,37 @@ class CardTest {
         @ParameterizedTest
         @CsvSource({"30.00, 70.00", "0.01, 99.99", "99.99, 0.01", "30, 70.00"})
         void approvesWhenFundsAreSufficient(String amount, String newBalance) {
-            assertThat(card("100.00", ACTIVE).debit(new BigDecimal(amount))).isEqualTo(approved(newBalance));
+            assertThat(card("100.00", ACTIVE).debit(new BigDecimal(amount), LATER)).isEqualTo(approved(newBalance));
         }
 
         @ParameterizedTest
         @ValueSource(strings = {"100.00", "100", "100.0"})
         void approvesExactBalanceLeavingZero(String amount) {
-            assertThat(card("100.00", ACTIVE).debit(new BigDecimal(amount))).isEqualTo(approved("0.00"));
+            assertThat(card("100.00", ACTIVE).debit(new BigDecimal(amount), LATER)).isEqualTo(approved("0.00"));
         }
 
         @ParameterizedTest
         @CsvSource({"100.00, 100.01", "0.00, 0.01"})
         void declinesWhenAmountExceedsBalance(String balance, String amount) {
-            assertThat(card(balance, ACTIVE).debit(new BigDecimal(amount)))
+            assertThat(card(balance, ACTIVE).debit(new BigDecimal(amount), LATER))
                     .isEqualTo(new Declined(INSUFFICIENT_FUNDS));
         }
 
         @ParameterizedTest
         @EnumSource(value = CardStatus.class, names = "ACTIVE", mode = EnumSource.Mode.EXCLUDE)
         void declinesInactiveCard(CardStatus status) {
-            assertThat(card("100.00", status).debit(BigDecimal.ONE)).isEqualTo(new Declined(CARD_NOT_ACTIVE));
+            assertThat(card("100.00", status).debit(BigDecimal.ONE, LATER)).isEqualTo(new Declined(CARD_NOT_ACTIVE));
         }
 
         @Test
         void reportsInactiveCardBeforeInsufficientFunds() {
-            assertThat(card("0.00", BLOCKED).debit(BigDecimal.ONE)).isEqualTo(new Declined(CARD_NOT_ACTIVE));
+            assertThat(card("0.00", BLOCKED).debit(BigDecimal.ONE, LATER)).isEqualTo(new Declined(CARD_NOT_ACTIVE));
         }
 
         @ParameterizedTest
         @EnumSource(CardStatus.class)
         void rejectsInvalidAmountsWhateverTheStatus(CardStatus status) {
-            assertRejectsInvalidAmounts(card("100.00", status)::debit);
+            assertRejectsInvalidAmounts(amount -> card("100.00", status).debit(amount, LATER));
         }
     }
 
@@ -99,19 +101,39 @@ class CardTest {
         @ParameterizedTest
         @CsvSource({"100.00, 50.00, 150.00", "0.00, 0.01, 0.01", "99.99, 0.01, 100.00"})
         void approvesOnActiveCard(String balance, String amount, String newBalance) {
-            assertThat(card(balance, ACTIVE).credit(new BigDecimal(amount))).isEqualTo(approved(newBalance));
+            assertThat(card(balance, ACTIVE).credit(new BigDecimal(amount), LATER)).isEqualTo(approved(newBalance));
         }
 
         @ParameterizedTest
         @EnumSource(value = CardStatus.class, names = "ACTIVE", mode = EnumSource.Mode.EXCLUDE)
         void declinesInactiveCard(CardStatus status) {
-            assertThat(card("100.00", status).credit(BigDecimal.ONE)).isEqualTo(new Declined(CARD_NOT_ACTIVE));
+            assertThat(card("100.00", status).credit(BigDecimal.ONE, LATER)).isEqualTo(new Declined(CARD_NOT_ACTIVE));
         }
 
         @ParameterizedTest
         @EnumSource(CardStatus.class)
         void rejectsInvalidAmountsWhateverTheStatus(CardStatus status) {
-            assertRejectsInvalidAmounts(card("100.00", status)::credit);
+            assertRejectsInvalidAmounts(amount -> card("100.00", status).credit(amount, LATER));
+        }
+    }
+
+    @Nested
+    class Expiry {
+
+        @Test
+        void cardExpiresAtTheExactMoment() {
+            Card card = card("100.00", ACTIVE);
+
+            assertThat(card.isExpired(EXPIRES.minusNanos(1))).isFalse();
+            assertThat(card.isExpired(EXPIRES)).isTrue();
+            assertThat(card.debit(BigDecimal.ONE, EXPIRES.minusNanos(1))).isEqualTo(approved("99.00"));
+        }
+
+        @ParameterizedTest
+        @EnumSource(CardStatus.class)
+        void expiryIsTheReasonWhateverTheStatusOrBalance(CardStatus status) {
+            assertThat(card("0.00", status).debit(BigDecimal.ONE, EXPIRES)).isEqualTo(new Declined(CARD_EXPIRED));
+            assertThat(card("0.00", status).credit(BigDecimal.ONE, EXPIRES)).isEqualTo(new Declined(CARD_EXPIRED));
         }
     }
 
@@ -123,7 +145,7 @@ class CardTest {
         void allowsTransition(CardStatus from, CardStatus to) {
             assertThat(from.canTransitionTo(to)).isTrue();
             assertThat(card("100.00", from).changeStatus(to, LATER))
-                    .isEqualTo(new Card(ID, "Test Cardholder", new BigDecimal("100.00"), to, CREATED, LATER));
+                    .isEqualTo(new Card(ID, "Test Cardholder", new BigDecimal("100.00"), to, CREATED, LATER, EXPIRES));
         }
 
         @ParameterizedTest
@@ -159,6 +181,6 @@ class CardTest {
     }
 
     private static Card card(String balance, CardStatus status) {
-        return new Card(ID, "Test Cardholder", new BigDecimal(balance), status, CREATED, CREATED);
+        return new Card(ID, "Test Cardholder", new BigDecimal(balance), status, CREATED, CREATED, EXPIRES);
     }
 }

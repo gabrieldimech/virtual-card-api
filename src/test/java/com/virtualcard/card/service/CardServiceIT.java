@@ -13,12 +13,14 @@ import com.virtualcard.card.persistence.CardRepository;
 import com.virtualcard.idempotency.domain.IdempotencyConflictException;
 import com.virtualcard.idempotency.domain.IdempotencyRecord;
 import com.virtualcard.idempotency.domain.IdempotentOperation;
+import com.virtualcard.idempotency.domain.RequestHash;
 import com.virtualcard.idempotency.persistence.IdempotencyRepository;
 import com.virtualcard.transaction.domain.Transaction;
 import com.virtualcard.transaction.domain.TransactionStatus;
 import com.virtualcard.transaction.domain.TransactionType;
 import com.virtualcard.transaction.persistence.TransactionRepository;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -91,11 +93,32 @@ class CardServiceIT {
     @Test
     void replayReturnsTheCardAsCreatedEvenAfterItChanged() {
         Card created = service.createCard(command("100.00"), key);
-        cards.creditIfActive(created.id(), BigDecimal.TEN);
+        cards.creditIfAllowed(created.id(), BigDecimal.TEN, created.createdAt());
 
         assertThat(service.createCard(command("100"), key)).isEqualTo(created);
 
         assertThat(cardCount()).isEqualTo(1);
+    }
+
+    @Test
+    void replayStillWorksForACardStoredBeforeCardsHadAnExpiryDate() {
+        UUID id = UUID.randomUUID();
+        idempotency.insert(new IdempotencyRecord(
+                key,
+                IdempotentOperation.CREATE_CARD,
+                RequestHash.of(IdempotentOperation.CREATE_CARD, name, "100.00"),
+                201,
+                """
+                {"id":"%s","cardholderName":"%s","balance":100.00,"status":"ACTIVE",\
+                "createdAt":"2026-01-01T10:00:00Z","updatedAt":"2026-01-01T10:00:00Z"}"""
+                        .formatted(id, name),
+                id,
+                Instant.parse("2026-01-01T10:00:00Z")));
+
+        Card replayed = service.createCard(command("100.00"), key);
+
+        assertThat(replayed.id()).isEqualTo(id);
+        assertThat(replayed.expiresAt()).isNull();
     }
 
     @Test

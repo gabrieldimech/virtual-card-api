@@ -50,6 +50,12 @@ virtual-card:
     max-initial-balance: 10000.00
     max-spend: 10000.00
     max-top-up: 10000.00
+  expiry:
+    # How long a new card can be used, such as 3y or 18m (months)
+    validity: 3y
+    # Hourly. Expired cards are declined at once, whenever this runs; it only closes them.
+    cron: "0 0 * * * *"
+    batch-size: 500
 
 audit:
   outbox:
