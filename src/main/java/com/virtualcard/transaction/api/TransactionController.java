@@ -1,10 +1,10 @@
 package com.virtualcard.transaction.api;
 
-import com.virtualcard.card.service.CardService;
 import com.virtualcard.common.api.Problems;
-import com.virtualcard.transaction.domain.DeclineReason;
+import com.virtualcard.card.domain.DeclineReason;
 import com.virtualcard.transaction.service.PaymentResult;
 import com.virtualcard.transaction.service.PaymentService;
+import com.virtualcard.transaction.service.TransactionHistoryService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -35,11 +35,11 @@ import org.springframework.web.bind.annotation.RestController;
 class TransactionController {
 
     private final PaymentService paymentService;
-    private final CardService cardService;
+    private final TransactionHistoryService historyService;
 
-    TransactionController(PaymentService paymentService, CardService cardService) {
+    TransactionController(PaymentService paymentService, TransactionHistoryService historyService) {
         this.paymentService = paymentService;
-        this.cardService = cardService;
+        this.historyService = historyService;
     }
 
     @Operation(summary = "Spend from a card")
@@ -88,7 +88,7 @@ class TransactionController {
             @PathVariable UUID cardId,
             @RequestParam(defaultValue = "0") @Min(0) int page,
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
-        return TransactionPageResponse.from(cardService.listTransactions(cardId, page, size), page, size);
+        return TransactionPageResponse.from(historyService.list(cardId, page, size), page, size);
     }
 
     private static ResponseEntity<Object> toResponse(PaymentResult result) {

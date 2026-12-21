@@ -17,6 +17,7 @@ import com.virtualcard.card.domain.Card;
 import com.virtualcard.card.domain.CardStatus;
 import com.virtualcard.card.service.CardService;
 import com.virtualcard.transaction.service.PaymentService;
+import com.virtualcard.transaction.service.TransactionHistoryService;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
@@ -55,6 +56,9 @@ class RateLimitFilterTest {
 
     @MockitoBean
     private PaymentService paymentService;
+
+    @MockitoBean
+    private TransactionHistoryService historyService;
 
     @BeforeEach
     void cardExists() {

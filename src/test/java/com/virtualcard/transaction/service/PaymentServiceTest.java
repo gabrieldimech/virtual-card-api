@@ -19,7 +19,7 @@ import com.virtualcard.card.persistence.CardRepository;
 import com.virtualcard.idempotency.domain.IdempotentOperation;
 import com.virtualcard.idempotency.service.IdempotencyService;
 import com.virtualcard.idempotency.service.IdempotentOutcome;
-import com.virtualcard.transaction.domain.DeclineReason;
+import com.virtualcard.card.domain.DeclineReason;
 import com.virtualcard.transaction.domain.PaymentRecordedEvent;
 import com.virtualcard.transaction.domain.Transaction;
 import com.virtualcard.transaction.domain.TransactionStatus;

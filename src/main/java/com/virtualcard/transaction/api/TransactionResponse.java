@@ -1,7 +1,7 @@
 package com.virtualcard.transaction.api;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
-import com.virtualcard.transaction.domain.DeclineReason;
+import com.virtualcard.card.domain.DeclineReason;
 import com.virtualcard.transaction.domain.Transaction;
 import com.virtualcard.transaction.domain.TransactionStatus;
 import com.virtualcard.transaction.domain.TransactionType;

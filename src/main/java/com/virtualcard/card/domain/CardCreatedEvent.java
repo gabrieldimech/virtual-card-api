@@ -1,7 +1,11 @@
 package com.virtualcard.card.domain;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.UUID;
 
-/** Published when a card is created. Leaves out the cardholder name, because listeners write it to the log. */
-public record CardCreatedEvent(UUID cardId, BigDecimal initialBalance) {}
+/**
+ * Published inside the transaction that creates the card. The ledger records the initial balance from it, and the
+ * audit outbox and metrics react to it. Leaves out the cardholder name, because listeners write it to the log.
+ */
+public record CardCreatedEvent(UUID cardId, BigDecimal initialBalance, Instant createdAt) {}

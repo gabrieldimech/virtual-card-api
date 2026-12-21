@@ -1,6 +1,5 @@
 package com.virtualcard.card.domain;
 
-import com.virtualcard.transaction.domain.DeclineReason;
 import java.math.BigDecimal;
 
 /** Outcome of a debit or credit. A decline is a normal result, not an exception. */

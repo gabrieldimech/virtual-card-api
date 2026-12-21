@@ -2,7 +2,7 @@ package com.virtualcard.transaction.service;
 
 import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
-import com.virtualcard.transaction.domain.DeclineReason;
+import com.virtualcard.card.domain.DeclineReason;
 import com.virtualcard.transaction.domain.Transaction;
 import java.math.BigDecimal;
 import java.util.UUID;

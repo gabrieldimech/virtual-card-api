@@ -5,6 +5,7 @@ import static com.virtualcard.transaction.domain.TransactionStatus.SUCCESSFUL;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
+import com.virtualcard.card.domain.DeclineReason;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;

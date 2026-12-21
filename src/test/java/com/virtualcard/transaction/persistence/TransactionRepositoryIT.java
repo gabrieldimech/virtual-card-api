@@ -14,7 +14,7 @@ import com.virtualcard.PersistenceSlice;
 import com.virtualcard.card.domain.Card;
 import com.virtualcard.card.domain.CardStatus;
 import com.virtualcard.card.persistence.CardRepository;
-import com.virtualcard.transaction.domain.DeclineReason;
+import com.virtualcard.card.domain.DeclineReason;
 import com.virtualcard.transaction.domain.Transaction;
 import com.virtualcard.transaction.domain.TransactionStatus;
 import com.virtualcard.transaction.domain.TransactionType;

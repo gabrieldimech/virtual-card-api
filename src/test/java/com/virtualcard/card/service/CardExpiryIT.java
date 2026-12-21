@@ -6,13 +6,14 @@ import com.virtualcard.PostgresTestConfiguration;
 import com.virtualcard.card.domain.Card;
 import com.virtualcard.card.domain.CardStatus;
 import com.virtualcard.card.persistence.CardRepository;
-import com.virtualcard.transaction.domain.DeclineReason;
+import com.virtualcard.card.domain.DeclineReason;
 import com.virtualcard.transaction.domain.Transaction;
 import com.virtualcard.transaction.domain.TransactionStatus;
 import com.virtualcard.transaction.service.LedgerReconciler;
 import com.virtualcard.transaction.service.PaymentResult;
 import com.virtualcard.transaction.service.PaymentService;
 import com.virtualcard.transaction.service.Reconciliation;
+import com.virtualcard.transaction.service.TransactionHistoryService;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
@@ -84,6 +85,9 @@ class CardExpiryIT {
     private AdjustableClock clock;
 
     @Autowired
+    private TransactionHistoryService history;
+
+    @Autowired
     private CardExpiryJob job;
 
     @Autowired
@@ -122,7 +126,7 @@ class CardExpiryIT {
         Card card = cardService.getCard(cardId);
         assertThat(card.status()).isEqualTo(CardStatus.ACTIVE);
         assertThat(card.balance()).isEqualTo(new BigDecimal("100.00"));
-        assertThat(cardService.listTransactions(cardId, 0, 10))
+        assertThat(history.list(cardId, 0, 10))
                 .filteredOn(row -> row.status() == TransactionStatus.DECLINED)
                 .hasSize(2)
                 .extracting(Transaction::declineReason)

@@ -1,7 +1,6 @@
 package com.virtualcard.card.domain;
 
 import com.virtualcard.common.domain.MoneyUtil;
-import com.virtualcard.transaction.domain.DeclineReason;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Objects;

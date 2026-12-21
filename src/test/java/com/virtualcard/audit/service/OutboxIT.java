@@ -17,7 +17,9 @@ import com.virtualcard.jooq.tables.records.OutboxEventRecord;
 import com.virtualcard.transaction.service.PaymentResult.Approved;
 import com.virtualcard.transaction.service.PaymentResult.Declined;
 import com.virtualcard.transaction.service.PaymentService;
+import com.virtualcard.transaction.service.TransactionHistoryService;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -45,6 +47,9 @@ class OutboxIT {
 
     @Autowired
     private CardService cardService;
+
+    @Autowired
+    private TransactionHistoryService history;
 
     @Autowired
     private PaymentService payments;
@@ -161,7 +166,7 @@ class OutboxIT {
         assertThatThrownBy(() -> payments.spend(cardId, BigDecimal.TEN, key)).isSameAs(failure);
 
         assertThat(cardService.getCard(cardId).balance()).isEqualTo(new BigDecimal("100.00"));
-        assertThat(cardService.listTransactions(cardId, 0, 10)).hasSize(1);
+        assertThat(history.list(cardId, 0, 10)).hasSize(1);
     }
 
     @Test
@@ -169,7 +174,7 @@ class OutboxIT {
         UUID cardId = UUID.randomUUID();
 
         assertThatExceptionOfType(IllegalTransactionStateException.class)
-                .isThrownBy(() -> events.publishEvent(new CardCreatedEvent(cardId, BigDecimal.TEN)));
+                .isThrownBy(() -> events.publishEvent(new CardCreatedEvent(cardId, BigDecimal.TEN, Instant.EPOCH)));
 
         assertThat(outboxOf(cardId)).isEmpty();
     }

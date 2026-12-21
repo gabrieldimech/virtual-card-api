@@ -12,14 +12,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.virtualcard.card.domain.CardNotFoundException;
-import com.virtualcard.card.service.CardService;
 import com.virtualcard.idempotency.domain.IdempotencyConflictException;
-import com.virtualcard.transaction.domain.DeclineReason;
+import com.virtualcard.card.domain.DeclineReason;
 import com.virtualcard.transaction.domain.Transaction;
 import com.virtualcard.transaction.domain.TransactionStatus;
 import com.virtualcard.transaction.domain.TransactionType;
 import com.virtualcard.transaction.service.PaymentResult;
 import com.virtualcard.transaction.service.PaymentService;
+import com.virtualcard.transaction.service.TransactionHistoryService;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
@@ -51,7 +51,7 @@ class TransactionControllerTest {
     private PaymentService paymentService;
 
     @MockitoBean
-    private CardService cardService;
+    private TransactionHistoryService historyService;
 
     @Test
     void approvedSpendReturns201WithTransaction() throws Exception {
@@ -164,7 +164,7 @@ class TransactionControllerTest {
                 TransactionStatus.DECLINED,
                 DeclineReason.INSUFFICIENT_FUNDS,
                 Instant.EPOCH);
-        when(cardService.listTransactions(CARD_ID, 2, 5)).thenReturn(List.of(declined));
+        when(historyService.list(CARD_ID, 2, 5)).thenReturn(List.of(declined));
 
         mvc.perform(get("/api/v1/cards/{id}/transactions?page=2&size=5", CARD_ID))
                 .andExpect(status().isOk())
@@ -176,7 +176,7 @@ class TransactionControllerTest {
 
     @Test
     void listDefaultsToTheFirstTwenty() throws Exception {
-        when(cardService.listTransactions(CARD_ID, 0, 20)).thenReturn(List.of());
+        when(historyService.list(CARD_ID, 0, 20)).thenReturn(List.of());
 
         mvc.perform(get("/api/v1/cards/{id}/transactions", CARD_ID))
                 .andExpect(status().isOk())
@@ -190,7 +190,7 @@ class TransactionControllerTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errors[*].field", hasItem(field)));
 
-        verifyNoInteractions(cardService);
+        verifyNoInteractions(historyService);
     }
 
     private static MockHttpServletRequestBuilder pay(String path, String amount) {

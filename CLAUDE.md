@@ -26,6 +26,8 @@ Sub-packages inside a feature, created only when needed:
 - `domain`: domain model and business rules
 - `persistence`: jOOQ repositories and record mapping
 
+Dependencies between features point one way: `transaction` → `card` → `common`; `audit` and `observability` only consume events. `common` never imports a feature, and `domain` never imports Spring, jOOQ or an outer layer.
+
 ## Tests
 
 - Unit tests are named `*Test` and run by Surefire: `./mvnw test`

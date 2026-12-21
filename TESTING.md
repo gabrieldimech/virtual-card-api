@@ -28,10 +28,10 @@ One class or method:
 
 | Layer | What it checks | Uses | Classes |
 |---|---|---|---|
-| Unit | Business rules, and service logic with mocked repositories | JUnit, Mockito | `CardTest`, `TransactionTest`, `MoneyUtilTest`, `RequestHashTest`, `CardServiceTest`, `PaymentServiceTest`, `IdempotencyServiceTest`, `OutboxPublisherTest`, `ActivityListenerTest`, `RequestIdFilterTest` |
+| Unit | Business rules, and service logic with mocked repositories | JUnit, Mockito | `CardTest`, `TransactionTest`, `MoneyUtilTest`, `RequestHashTest`, `CardServiceTest`, `PaymentServiceTest`, `InitialLoadRecorderTest`, `TransactionHistoryServiceTest`, `IdempotencyServiceTest`, `OutboxPublisherTest`, `ActivityListenerTest`, `RequestIdFilterTest` |
 | Web slice | Validation, status codes, error format, rate limiting | `@WebMvcTest`, MockMvc, mocked services | `CardControllerTest`, `TransactionControllerTest`, `RateLimitFilterTest` |
 | Persistence slice | Each query against the real schema. Every test rolls back | `@JooqTest`, PostgreSQL container | `CardRepositoryIT`, `TransactionRepositoryIT`, `IdempotencyRepositoryIT` |
-| Integration | Real commits, rollbacks and database constraints | `@SpringBootTest`, PostgreSQL container | `ContextLoadsIT`, `SchemaIT`, `CardServiceIT`, `PaymentServiceIT`, `CardExpiryIT`, `OutboxIT`, `OutboxRepositoryIT` |
+| Integration | Real commits, rollbacks and database constraints | `@SpringBootTest`, PostgreSQL container | `ContextLoadsIT`, `SchemaIT`, `CardServiceIT`, `TransactionHistoryServiceIT`, `PaymentServiceIT`, `CardExpiryIT`, `OutboxIT`, `OutboxRepositoryIT` |
 | HTTP | The running application, from request to database | Real Tomcat, PostgreSQL container | `VirtualCardApiIT`, `ObservabilityIT`, `RequestLimitsIT` |
 | Kafka | Publishing, consuming and outages | PostgreSQL and Kafka containers | `OutboxPublisherIT`, `AuditConsumerIT`, `KafkaOutageIT` |
 
@@ -104,11 +104,11 @@ The limits that protect the service are tested automatically:
 
 | Requirement | Test |
 |---|---|
-| Create a card | `CardControllerTest.createReturns201WithLocation`, `CardServiceIT.createsCardWithInitialLoadAndIdempotencyRecord` |
+| Create a card | `CardControllerTest.createReturns201WithLocation`, `CardServiceIT.createsCardWithInitialLoadAndIdempotencyRecord`, `InitialLoadRecorderTest.recordsTheInitialBalanceAsASuccessfulLoad` |
 | Spend, with an error if funds are insufficient | `PaymentServiceIT.spendAndTopUpChangeBalanceAndLedger`, `TransactionControllerTest.declineReturns422WithReasonAndTransactionId` |
 | Top up | `PaymentServiceIT.spendAndTopUpChangeBalanceAndLedger`, `TransactionControllerTest.approvedTopUpReturns201WithTransaction` |
 | Card details with the current balance | `CardControllerTest.getReturnsCard`, `VirtualCardApiIT.cardLifecycle` |
-| Transaction history, newest first, with stable pages | `TransactionRepositoryIT.returnsPagesNewestFirst`, `TransactionRepositoryIT.pagesDoNotOverlapWhenTimestampsAreEqual` |
+| Transaction history, newest first, with stable pages | `TransactionRepositoryIT.returnsPagesNewestFirst`, `TransactionRepositoryIT.pagesDoNotOverlapWhenTimestampsAreEqual`, `TransactionHistoryServiceIT.listsTransactionsInPagesNewestFirst` |
 | Card can be active, blocked or closed | `CardRepositoryIT.changesStatusWhenAllowed`, `CardControllerTest.changeStatusReturnsCard` |
 | Transaction can be successful, declined or pending | `TransactionTest`, `TransactionRepositoryIT`. No operation creates `PENDING` yet |
 | Amounts are positive, have at most two decimal places and respect the maximum | `TransactionControllerTest.rejectsInvalidAmount`, `TransactionControllerTest.acceptsTheSmallestAmountAndTheConfiguredMaximum`, `MoneyUtilTest` |

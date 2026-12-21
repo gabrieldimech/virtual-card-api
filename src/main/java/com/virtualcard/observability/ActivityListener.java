@@ -1,7 +1,7 @@
 package com.virtualcard.observability;
 
 import com.virtualcard.card.domain.CardCreatedEvent;
-import com.virtualcard.transaction.domain.DeclineReason;
+import com.virtualcard.card.domain.DeclineReason;
 import com.virtualcard.transaction.domain.PaymentRecordedEvent;
 import com.virtualcard.transaction.domain.Transaction;
 import io.micrometer.core.instrument.Counter;

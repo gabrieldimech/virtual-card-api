@@ -19,6 +19,7 @@ import com.virtualcard.transaction.domain.Transaction;
 import com.virtualcard.transaction.domain.TransactionStatus;
 import com.virtualcard.transaction.domain.TransactionType;
 import com.virtualcard.transaction.persistence.TransactionRepository;
+import com.virtualcard.transaction.service.TransactionHistoryService;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -45,6 +46,9 @@ class CardServiceIT {
     private CardService service;
 
     @Autowired
+    private TransactionHistoryService history;
+
+    @Autowired
     private CardRepository cards;
 
     @Autowired
@@ -66,7 +70,7 @@ class CardServiceIT {
         assertThat(card.status()).isEqualTo(CardStatus.ACTIVE);
         assertThat(card.balance()).isEqualTo(new BigDecimal("100.50"));
         assertThat(service.getCard(card.id())).isEqualTo(card);
-        assertThat(service.listTransactions(card.id(), 0, 10))
+        assertThat(history.list(card.id(), 0, 10))
                 .extracting(Transaction::type, Transaction::amount, Transaction::status, Transaction::createdAt)
                 .containsExactly(tuple(
                         TransactionType.INITIAL_LOAD,
@@ -86,7 +90,7 @@ class CardServiceIT {
         Card card = service.createCard(command("0"), key);
 
         assertThat(service.getCard(card.id()).balance()).isEqualTo(new BigDecimal("0.00"));
-        assertThat(service.listTransactions(card.id(), 0, 10)).isEmpty();
+        assertThat(history.list(card.id(), 0, 10)).isEmpty();
         assertThat(transactions.sumSuccessfulByCard(card.id())).isEqualTo(card.balance());
     }
 
@@ -159,7 +163,7 @@ class CardServiceIT {
                 results.add(future.get(30, TimeUnit.SECONDS));
             }
             assertThat(results).hasSize(threads).containsOnly(results.getFirst());
-            assertThat(service.listTransactions(results.getFirst().id(), 0, 10)).hasSize(1);
+            assertThat(history.list(results.getFirst().id(), 0, 10)).hasSize(1);
         }
         assertThat(cardCount()).isEqualTo(1);
     }
@@ -176,32 +180,10 @@ class CardServiceIT {
     }
 
     @Test
-    void listsTransactionsInPagesNewestFirst() {
-        Card card = service.createCard(command("100.00"), key);
-        Transaction topUp = new Transaction(
-                UUID.randomUUID(),
-                card.id(),
-                TransactionType.TOP_UP,
-                BigDecimal.ONE,
-                TransactionStatus.SUCCESSFUL,
-                null,
-                card.createdAt().plusSeconds(1));
-        transactions.insert(topUp);
-
-        assertThat(service.listTransactions(card.id(), 0, 1)).containsExactly(topUp);
-        assertThat(service.listTransactions(card.id(), 1, 1))
-                .extracting(Transaction::type)
-                .containsExactly(TransactionType.INITIAL_LOAD);
-        assertThat(service.listTransactions(card.id(), 2, 1)).isEmpty();
-    }
-
-    @Test
     void unknownCardIsNotFound() {
         UUID id = UUID.randomUUID();
 
         assertThatExceptionOfType(CardNotFoundException.class).isThrownBy(() -> service.getCard(id));
-        assertThatExceptionOfType(CardNotFoundException.class)
-                .isThrownBy(() -> service.listTransactions(id, 0, 10));
     }
 
     private CreateCardCommand command(String balance) {

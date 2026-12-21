@@ -3,7 +3,7 @@ package com.virtualcard.observability;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.virtualcard.card.domain.CardCreatedEvent;
-import com.virtualcard.transaction.domain.DeclineReason;
+import com.virtualcard.card.domain.DeclineReason;
 import com.virtualcard.transaction.domain.PaymentRecordedEvent;
 import com.virtualcard.transaction.domain.Transaction;
 import com.virtualcard.transaction.domain.TransactionStatus;
@@ -24,7 +24,7 @@ class ActivityListenerTest {
     void countsCreatedCards() {
         assertThat(meters.get("cards.created").counter().count()).isZero();
 
-        listener.on(new CardCreatedEvent(UUID.randomUUID(), BigDecimal.TEN));
+        listener.on(new CardCreatedEvent(UUID.randomUUID(), BigDecimal.TEN, Instant.EPOCH));
 
         assertThat(meters.get("cards.created").counter().count()).isEqualTo(1);
     }

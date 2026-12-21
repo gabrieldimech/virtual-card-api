@@ -15,7 +15,7 @@ import com.virtualcard.idempotency.domain.IdempotencyConflictException;
 import com.virtualcard.idempotency.domain.IdempotencyRecord;
 import com.virtualcard.idempotency.domain.IdempotentOperation;
 import com.virtualcard.idempotency.persistence.IdempotencyRepository;
-import com.virtualcard.transaction.domain.DeclineReason;
+import com.virtualcard.card.domain.DeclineReason;
 import com.virtualcard.transaction.domain.Transaction;
 import com.virtualcard.transaction.domain.TransactionStatus;
 import com.virtualcard.transaction.domain.TransactionType;
@@ -51,6 +51,9 @@ class PaymentServiceIT {
 
     @Autowired
     private PaymentService payments;
+
+    @Autowired
+    private TransactionHistoryService history;
 
     @Autowired
     private CardService cardService;
@@ -311,7 +314,7 @@ class PaymentServiceIT {
     }
 
     private List<Transaction> ledger(UUID cardId) {
-        return cardService.listTransactions(cardId, 0, 1000);
+        return history.list(cardId, 0, 1000);
     }
 
     private List<Transaction> spends(UUID cardId, TransactionStatus status) {

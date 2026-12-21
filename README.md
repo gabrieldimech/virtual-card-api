@@ -254,6 +254,21 @@ One Maven module, with a package per feature:
 
 Inside a feature, `api` holds controllers and DTOs, `service` the use cases and transaction boundaries, `domain` the business rules without Spring or SQL, and `persistence` the jOOQ repositories. Services report what happened through domain events (`CardCreatedEvent`, `PaymentRecordedEvent`), so they do not depend on auditing or on the business metrics and logs that listen to them.
 
+Dependencies between features point one way:
+
+```
+common  ◀──  card  ◀──  transaction  ◀──  audit, observability
+              ▲              │
+              └─ idempotency ┘   (used by both)
+```
+
+- `card` knows nothing about payments or the ledger. When a card is created it publishes `CardCreatedEvent` inside its transaction, and `transaction` records the initial balance from it (`InitialLoadRecorder`). The card and its ledger row still commit together or not at all.
+- `transaction` uses the card, because payments act on cards. The decline reasons belong to the card, because its rules decide them.
+- `common` knows no feature. Features extend its `NotFoundException` and `ConflictException`, so one handler turns them into 404 and 409 without importing them.
+- `audit` and `observability` only react to events. Nothing depends on them.
+
+This is the line a split into services would follow (see [Towards microservices and events](#towards-microservices-and-events)).
+
 ## Design choices
 
 ### Balance changes are one conditional UPDATE

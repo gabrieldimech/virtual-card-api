@@ -18,16 +18,11 @@ import com.virtualcard.card.persistence.CardRepository;
 import com.virtualcard.idempotency.domain.IdempotentOperation;
 import com.virtualcard.idempotency.service.IdempotencyService;
 import com.virtualcard.idempotency.service.IdempotentOutcome;
-import com.virtualcard.transaction.domain.Transaction;
-import com.virtualcard.transaction.domain.TransactionStatus;
-import com.virtualcard.transaction.domain.TransactionType;
-import com.virtualcard.transaction.persistence.TransactionRepository;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.Period;
 import java.time.ZoneOffset;
-import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -52,9 +47,6 @@ class CardServiceTest {
     private CardRepository cards;
 
     @Mock
-    private TransactionRepository transactions;
-
-    @Mock
     private IdempotencyService idempotency;
 
     @Mock
@@ -70,11 +62,11 @@ class CardServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new CardService(cards, transactions, idempotency, events, EXPIRY, Clock.fixed(NOW, ZoneOffset.UTC));
+        service = new CardService(cards, idempotency, events, EXPIRY, Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     @Test
-    void createCardInsertsActiveCardAndInitialLoad() {
+    void createCardInsertsActiveCardAndAnnouncesIt() {
         IdempotentOutcome<Card> outcome = runCreateAction(command("Test Cardholder", "100"));
 
         Card card = outcome.result();
@@ -84,34 +76,15 @@ class CardServiceTest {
         assertThat(outcome.responseStatus()).isEqualTo(201);
         assertThat(outcome.resourceId()).isEqualTo(card.id());
         verify(cards).insert(card);
-        verify(events).publishEvent(new CardCreatedEvent(card.id(), new BigDecimal("100.00")));
-
-        ArgumentCaptor<Transaction> load = ArgumentCaptor.forClass(Transaction.class);
-        verify(transactions).insert(load.capture());
-        assertThat(load.getValue())
-                .isEqualTo(new Transaction(
-                        load.getValue().id(),
-                        card.id(),
-                        TransactionType.INITIAL_LOAD,
-                        new BigDecimal("100.00"),
-                        TransactionStatus.SUCCESSFUL,
-                        null,
-                        NOW));
-    }
-
-    @Test
-    void createCardWithZeroBalanceWritesNoLedgerRow() {
-        Card card = runCreateAction(command("Test Cardholder", "0")).result();
-
-        verify(cards).insert(card);
-        verifyNoInteractions(transactions);
+        // The ledger records the initial balance from this event, in the same transaction
+        verify(events).publishEvent(new CardCreatedEvent(card.id(), new BigDecimal("100.00"), NOW));
     }
 
     @Test
     void createCardRejectsNegativeBalanceBeforeWriting() {
         assertThatIllegalArgumentException().isThrownBy(() -> runCreateAction(command("Test Cardholder", "-0.01")));
 
-        verifyNoInteractions(cards, transactions, events);
+        verifyNoInteractions(cards, events);
     }
 
     @Test
@@ -122,7 +95,7 @@ class CardServiceTest {
 
         assertThat(service.createCard(command("Test Cardholder", "100.00"), KEY)).isSameAs(stored);
 
-        verifyNoInteractions(cards, transactions);
+        verifyNoInteractions(cards, events);
     }
 
     @Test
@@ -150,34 +123,6 @@ class CardServiceTest {
         assertThatExceptionOfType(CardNotFoundException.class)
                 .isThrownBy(() -> service.getCard(id))
                 .withMessageContaining(id.toString());
-    }
-
-    @Test
-    void listTransactionsReturnsRequestedPage() {
-        Card card = card();
-        Transaction transaction = new Transaction(
-                UUID.randomUUID(),
-                card.id(),
-                TransactionType.TOP_UP,
-                BigDecimal.ONE,
-                TransactionStatus.SUCCESSFUL,
-                null,
-                NOW);
-        when(cards.findById(card.id())).thenReturn(Optional.of(card));
-        when(transactions.findByCardId(card.id(), 2, 25)).thenReturn(List.of(transaction));
-
-        assertThat(service.listTransactions(card.id(), 2, 25)).containsExactly(transaction);
-    }
-
-    @Test
-    void listTransactionsThrowsWhenCardMissing() {
-        UUID id = UUID.randomUUID();
-        when(cards.findById(id)).thenReturn(Optional.empty());
-
-        assertThatExceptionOfType(CardNotFoundException.class)
-                .isThrownBy(() -> service.listTransactions(id, 0, 10));
-
-        verifyNoInteractions(transactions);
     }
 
     @Test

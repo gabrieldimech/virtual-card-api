@@ -10,14 +10,9 @@ import com.virtualcard.idempotency.domain.IdempotentOperation;
 import com.virtualcard.idempotency.domain.RequestHash;
 import com.virtualcard.idempotency.service.IdempotencyService;
 import com.virtualcard.idempotency.service.IdempotentOutcome;
-import com.virtualcard.transaction.domain.Transaction;
-import com.virtualcard.transaction.domain.TransactionStatus;
-import com.virtualcard.transaction.domain.TransactionType;
-import com.virtualcard.transaction.persistence.TransactionRepository;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
-import java.util.List;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -32,7 +27,6 @@ public class CardService {
     private static final int CREATED = 201;
 
     private final CardRepository cards;
-    private final TransactionRepository transactions;
     private final IdempotencyService idempotency;
     private final ApplicationEventPublisher events;
     private final CardExpiryProperties expiry;
@@ -40,13 +34,11 @@ public class CardService {
 
     public CardService(
             CardRepository cards,
-            TransactionRepository transactions,
             IdempotencyService idempotency,
             ApplicationEventPublisher events,
             CardExpiryProperties expiry,
             Clock clock) {
         this.cards = cards;
-        this.transactions = transactions;
         this.idempotency = idempotency;
         this.events = events;
         this.expiry = expiry;
@@ -54,8 +46,8 @@ public class CardService {
     }
 
     /**
-     * Creates an ACTIVE card and records its initial balance in the ledger. Replaying the key returns the card as it
-     * was created, even if it has changed since.
+     * Creates an ACTIVE card. Listeners to {@link CardCreatedEvent} record its initial balance in the ledger, in the
+     * same transaction. Replaying the key returns the card as it was created, even if it has changed since.
      *
      * @throws com.virtualcard.idempotency.domain.IdempotencyConflictException if the key was used for a different
      *     request
@@ -72,17 +64,6 @@ public class CardService {
     /** @throws CardNotFoundException if the card does not exist */
     public Card getCard(UUID cardId) {
         return cards.findById(cardId).orElseThrow(() -> new CardNotFoundException(cardId));
-    }
-
-    /**
-     * Returns one page of the card's transactions, newest first.
-     *
-     * @param page zero-based page number
-     * @throws CardNotFoundException if the card does not exist
-     */
-    public List<Transaction> listTransactions(UUID cardId, int page, int size) {
-        getCard(cardId);
-        return transactions.findByCardId(cardId, page, size);
     }
 
     /**
@@ -115,18 +96,7 @@ public class CardService {
                 now,
                 expiresAt);
         cards.insert(card);
-        // Ledger amounts must be positive. Without a row, the ledger still sums to the zero balance.
-        if (card.balance().signum() > 0) {
-            transactions.insert(new Transaction(
-                    UUID.randomUUID(),
-                    card.id(),
-                    TransactionType.INITIAL_LOAD,
-                    card.balance(),
-                    TransactionStatus.SUCCESSFUL,
-                    null,
-                    now));
-        }
-        events.publishEvent(new CardCreatedEvent(card.id(), card.balance()));
+        events.publishEvent(new CardCreatedEvent(card.id(), card.balance(), now));
         return new IdempotentOutcome<>(card, CREATED, card.id());
     }
 }

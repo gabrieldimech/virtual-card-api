@@ -4,7 +4,7 @@ import static com.virtualcard.jooq.Tables.CARD_TRANSACTION;
 
 import com.virtualcard.common.domain.MoneyUtil;
 import com.virtualcard.jooq.tables.records.CardTransactionRecord;
-import com.virtualcard.transaction.domain.DeclineReason;
+import com.virtualcard.card.domain.DeclineReason;
 import com.virtualcard.transaction.domain.Transaction;
 import com.virtualcard.transaction.domain.TransactionStatus;
 import com.virtualcard.transaction.domain.TransactionType;

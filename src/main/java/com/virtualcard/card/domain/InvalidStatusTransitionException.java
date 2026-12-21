@@ -1,8 +1,13 @@
 package com.virtualcard.card.domain;
 
-public class InvalidStatusTransitionException extends RuntimeException {
+import com.virtualcard.common.domain.ConflictException;
+
+public class InvalidStatusTransitionException extends ConflictException {
 
     public InvalidStatusTransitionException(CardStatus from, CardStatus to) {
-        super("Card status cannot change from " + from + " to " + to);
+        super(
+                "invalid-status-transition",
+                "Invalid status transition",
+                "Card status cannot change from " + from + " to " + to);
     }
 }

@@ -1,8 +1,8 @@
 package com.virtualcard.common.api;
 
-import com.virtualcard.card.domain.CardNotFoundException;
-import com.virtualcard.card.domain.InvalidStatusTransitionException;
-import com.virtualcard.idempotency.domain.IdempotencyConflictException;
+import com.virtualcard.common.domain.BusinessException;
+import com.virtualcard.common.domain.ConflictException;
+import com.virtualcard.common.domain.NotFoundException;
 import java.util.List;
 import java.util.stream.Stream;
 import org.slf4j.Logger;
@@ -39,20 +39,17 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     record InvalidField(String field, String message) {}
 
     @ExceptionHandler
-    ProblemDetail handle(CardNotFoundException e) {
-        return Problems.of(HttpStatus.NOT_FOUND, "card-not-found", "Card not found", e.getMessage());
+    ProblemDetail handle(NotFoundException e) {
+        return problem(HttpStatus.NOT_FOUND, e);
     }
 
     @ExceptionHandler
-    ProblemDetail handle(IdempotencyConflictException e) {
-        return Problems.of(
-                HttpStatus.CONFLICT, "idempotency-key-conflict", "Idempotency key conflict", e.getMessage());
+    ProblemDetail handle(ConflictException e) {
+        return problem(HttpStatus.CONFLICT, e);
     }
 
-    @ExceptionHandler
-    ProblemDetail handle(InvalidStatusTransitionException e) {
-        return Problems.of(
-                HttpStatus.CONFLICT, "invalid-status-transition", "Invalid status transition", e.getMessage());
+    private static ProblemDetail problem(HttpStatus status, BusinessException e) {
+        return Problems.of(status, e.code(), e.title(), e.getMessage());
     }
 
     /** Hides the cause from the client, since it may reveal internals. */
