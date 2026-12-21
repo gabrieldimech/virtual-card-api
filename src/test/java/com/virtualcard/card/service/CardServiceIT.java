@@ -1,5 +1,6 @@
 package com.virtualcard.card.service;
 
+import static com.virtualcard.common.domain.MoneyFixtures.eur;
 import static com.virtualcard.jooq.Tables.CARD;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
@@ -20,7 +21,6 @@ import com.virtualcard.transaction.domain.TransactionStatus;
 import com.virtualcard.transaction.domain.TransactionType;
 import com.virtualcard.transaction.persistence.TransactionRepository;
 import com.virtualcard.transaction.service.TransactionHistoryService;
-import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -68,13 +68,13 @@ class CardServiceIT {
         Card card = service.createCard(command("100.50"), key);
 
         assertThat(card.status()).isEqualTo(CardStatus.ACTIVE);
-        assertThat(card.balance()).isEqualTo(new BigDecimal("100.50"));
+        assertThat(card.balance()).isEqualTo(eur("100.50"));
         assertThat(service.getCard(card.id())).isEqualTo(card);
         assertThat(history.list(card.id(), 0, 10))
                 .extracting(Transaction::type, Transaction::amount, Transaction::status, Transaction::createdAt)
                 .containsExactly(tuple(
                         TransactionType.INITIAL_LOAD,
-                        new BigDecimal("100.50"),
+                        eur("100.50"),
                         TransactionStatus.SUCCESSFUL,
                         card.createdAt()));
         assertThat(transactions.sumSuccessfulByCard(card.id())).isEqualTo(card.balance());
@@ -89,7 +89,7 @@ class CardServiceIT {
     void createsCardWithZeroBalanceAndEmptyLedger() {
         Card card = service.createCard(command("0"), key);
 
-        assertThat(service.getCard(card.id()).balance()).isEqualTo(new BigDecimal("0.00"));
+        assertThat(service.getCard(card.id()).balance()).isEqualTo(eur("0.00"));
         assertThat(history.list(card.id(), 0, 10)).isEmpty();
         assertThat(transactions.sumSuccessfulByCard(card.id())).isEqualTo(card.balance());
     }
@@ -97,7 +97,7 @@ class CardServiceIT {
     @Test
     void replayReturnsTheCardAsCreatedEvenAfterItChanged() {
         Card created = service.createCard(command("100.00"), key);
-        cards.creditIfAllowed(created.id(), BigDecimal.TEN, created.createdAt());
+        cards.creditIfAllowed(created.id(), eur("10"), created.createdAt());
 
         assertThat(service.createCard(command("100"), key)).isEqualTo(created);
 
@@ -187,7 +187,7 @@ class CardServiceIT {
     }
 
     private CreateCardCommand command(String balance) {
-        return new CreateCardCommand(name, new BigDecimal(balance));
+        return new CreateCardCommand(name, eur(balance));
     }
 
     private int cardCount() {

@@ -1,5 +1,6 @@
 package com.virtualcard.transaction.service;
 
+import static com.virtualcard.common.domain.MoneyFixtures.eur;
 import static com.virtualcard.card.domain.CardStatus.ACTIVE;
 import static com.virtualcard.card.domain.CardStatus.BLOCKED;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -12,6 +13,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.virtualcard.common.domain.Money;
 import com.virtualcard.card.domain.Card;
 import com.virtualcard.card.domain.CardNotFoundException;
 import com.virtualcard.card.domain.CardStatus;
@@ -26,7 +28,6 @@ import com.virtualcard.transaction.domain.TransactionStatus;
 import com.virtualcard.transaction.domain.TransactionType;
 import com.virtualcard.transaction.persistence.TransactionRepository;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
-import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -50,7 +51,7 @@ class PaymentServiceTest {
 
     private static final Instant NOW = Instant.parse("2026-01-01T10:00:00Z");
     private static final UUID CARD_ID = UUID.randomUUID();
-    private static final BigDecimal AMOUNT = new BigDecimal("30.00");
+    private static final Money AMOUNT = eur("30.00");
     private static final String KEY = "key-1";
 
     @Mock
@@ -83,14 +84,14 @@ class PaymentServiceTest {
 
     @Test
     void approvedSpendRecordsSuccessfulRow() {
-        when(cards.debitIfAllowed(CARD_ID, AMOUNT, NOW)).thenReturn(Optional.of(new BigDecimal("70.00")));
+        when(cards.debitIfAllowed(CARD_ID, AMOUNT, NOW)).thenReturn(Optional.of(eur("70.00")));
 
         assertApproved(runSpend(), TransactionType.SPEND, "70.00");
     }
 
     @Test
     void approvedTopUpRecordsSuccessfulRow() {
-        when(cards.creditIfAllowed(CARD_ID, AMOUNT, NOW)).thenReturn(Optional.of(new BigDecimal("130.00")));
+        when(cards.creditIfAllowed(CARD_ID, AMOUNT, NOW)).thenReturn(Optional.of(eur("130.00")));
 
         assertApproved(runTopUp(), TransactionType.TOP_UP, "130.00");
     }
@@ -142,9 +143,9 @@ class PaymentServiceTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"0", "-1.00", "1.001"})
-    void invalidAmountIsRejectedBeforeAnythingRuns(BigDecimal amount) {
-        assertThatIllegalArgumentException().isThrownBy(() -> service.spend(CARD_ID, amount, KEY));
-        assertThatIllegalArgumentException().isThrownBy(() -> service.topUp(CARD_ID, amount, KEY));
+    void invalidAmountIsRejectedBeforeAnythingRuns(String amount) {
+        assertThatIllegalArgumentException().isThrownBy(() -> service.spend(CARD_ID, eur(amount), KEY));
+        assertThatIllegalArgumentException().isThrownBy(() -> service.topUp(CARD_ID, eur(amount), KEY));
 
         verifyNoInteractions(idempotency, cards, transactions);
     }
@@ -198,7 +199,7 @@ class PaymentServiceTest {
                         row.id(), CARD_ID, type, AMOUNT, TransactionStatus.SUCCESSFUL, null, NOW));
         assertThat(outcome)
                 .isEqualTo(new IdempotentOutcome<>(
-                        new PaymentResult.Approved(row, new BigDecimal(newBalance)), 201, row.id()));
+                        new PaymentResult.Approved(row, eur(newBalance)), 201, row.id()));
     }
 
     private void assertDeclined(
@@ -230,7 +231,7 @@ class PaymentServiceTest {
 
     private String spendHash(UUID cardId, String amount) {
         String key = UUID.randomUUID().toString();
-        service.spend(cardId, new BigDecimal(amount), key);
+        service.spend(cardId, eur(amount), key);
         return capturedHash(key, IdempotentOperation.SPEND);
     }
 
@@ -241,6 +242,6 @@ class PaymentServiceTest {
     }
 
     private static Card card(String balance, CardStatus status) {
-        return new Card(CARD_ID, "Test Cardholder", new BigDecimal(balance), status, NOW, NOW, NOW.plusSeconds(1));
+        return new Card(CARD_ID, "Test Cardholder", eur(balance), status, NOW, NOW, NOW.plusSeconds(1));
     }
 }

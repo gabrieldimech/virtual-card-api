@@ -1,5 +1,7 @@
 package com.virtualcard.card.persistence;
 
+import static com.virtualcard.common.domain.MoneyFixtures.eur;
+import static com.virtualcard.common.domain.MoneyFixtures.usd;
 import static com.virtualcard.card.domain.CardStatus.ACTIVE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
@@ -8,7 +10,6 @@ import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException
 import com.virtualcard.PersistenceSlice;
 import com.virtualcard.card.domain.Card;
 import com.virtualcard.card.domain.CardStatus;
-import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -52,14 +53,14 @@ class CardRepositoryIT {
 
     @ParameterizedTest
     @CsvSource({"30.25, 69.75", "100.00, 0.00"})
-    void debitReturnsAndStoresNewBalance(BigDecimal amount, BigDecimal newBalance) {
+    void debitReturnsAndStoresNewBalance(String amount, String newBalance) {
         Card card = insert("100.00", ACTIVE);
         Card other = insert("100.00", ACTIVE);
 
-        assertThat(cards.debitIfAllowed(card.id(), amount, CREATED)).contains(newBalance);
+        assertThat(cards.debitIfAllowed(card.id(), eur(amount), CREATED)).contains(eur(newBalance));
 
         Card updated = cards.findById(card.id()).orElseThrow();
-        assertThat(updated.balance()).isEqualTo(newBalance);
+        assertThat(updated.balance()).isEqualTo(eur(newBalance));
         assertThat(updated.updatedAt()).isAfter(CREATED);
         assertThat(updated.createdAt()).isEqualTo(CREATED);
         assertThat(cards.findById(other.id())).contains(other);
@@ -69,7 +70,7 @@ class CardRepositoryIT {
     void debitIsEmptyAndChangesNothingForInsufficientFunds() {
         Card card = insert("100.00", ACTIVE);
 
-        assertThat(cards.debitIfAllowed(card.id(), new BigDecimal("100.01"), CREATED)).isEmpty();
+        assertThat(cards.debitIfAllowed(card.id(), eur("100.01"), CREATED)).isEmpty();
 
         assertThat(cards.findById(card.id())).contains(card);
     }
@@ -79,9 +80,29 @@ class CardRepositoryIT {
     void debitIsEmptyAndChangesNothingForInactiveCard(CardStatus status) {
         Card card = insert("100.00", status);
 
-        assertThat(cards.debitIfAllowed(card.id(), BigDecimal.ONE, CREATED)).isEmpty();
+        assertThat(cards.debitIfAllowed(card.id(), eur("1"), CREATED)).isEmpty();
 
         assertThat(cards.findById(card.id())).contains(card);
+    }
+
+    @Test
+    void debitAndCreditAreEmptyAndChangeNothingForAnotherCurrency() {
+        Card card = insert("100.00", ACTIVE);
+
+        assertThat(cards.debitIfAllowed(card.id(), usd("1.00"), CREATED)).isEmpty();
+        assertThat(cards.creditIfAllowed(card.id(), usd("1.00"), CREATED)).isEmpty();
+
+        assertThat(cards.findById(card.id())).contains(card);
+    }
+
+    @Test
+    void storesAndReturnsTheCardsCurrency() {
+        Card card = new Card(UUID.randomUUID(), "Test Cardholder", usd("100.00"), ACTIVE, CREATED, CREATED, EXPIRES);
+        cards.insert(card);
+
+        assertThat(cards.findById(card.id())).contains(card);
+        assertThat(cards.debitIfAllowed(card.id(), usd("30.00"), CREATED)).contains(usd("70.00"));
+        assertThat(cards.creditIfAllowed(card.id(), usd("5.00"), CREATED)).contains(usd("75.00"));
     }
 
     @Test
@@ -89,10 +110,10 @@ class CardRepositoryIT {
         Card card = insert("0.00", ACTIVE);
         Card other = insert("5.00", ACTIVE);
 
-        assertThat(cards.creditIfAllowed(card.id(), new BigDecimal("50.25"), CREATED)).contains(new BigDecimal("50.25"));
+        assertThat(cards.creditIfAllowed(card.id(), eur("50.25"), CREATED)).contains(eur("50.25"));
 
         Card updated = cards.findById(card.id()).orElseThrow();
-        assertThat(updated.balance()).isEqualTo(new BigDecimal("50.25"));
+        assertThat(updated.balance()).isEqualTo(eur("50.25"));
         assertThat(updated.updatedAt()).isAfter(CREATED);
         assertThat(cards.findById(other.id())).contains(other);
     }
@@ -102,7 +123,7 @@ class CardRepositoryIT {
     void creditIsEmptyAndChangesNothingForInactiveCard(CardStatus status) {
         Card card = insert("100.00", status);
 
-        assertThat(cards.creditIfAllowed(card.id(), BigDecimal.ONE, CREATED)).isEmpty();
+        assertThat(cards.creditIfAllowed(card.id(), eur("1"), CREATED)).isEmpty();
 
         assertThat(cards.findById(card.id())).contains(card);
     }
@@ -112,27 +133,27 @@ class CardRepositoryIT {
         Card card = insert("100.00", ACTIVE);
         Instant lastMoment = EXPIRES.minusNanos(1_000);
 
-        assertThat(cards.debitIfAllowed(card.id(), BigDecimal.ONE, EXPIRES)).isEmpty();
-        assertThat(cards.creditIfAllowed(card.id(), BigDecimal.ONE, EXPIRES)).isEmpty();
+        assertThat(cards.debitIfAllowed(card.id(), eur("1"), EXPIRES)).isEmpty();
+        assertThat(cards.creditIfAllowed(card.id(), eur("1"), EXPIRES)).isEmpty();
         assertThat(cards.findById(card.id())).contains(card);
 
-        assertThat(cards.debitIfAllowed(card.id(), BigDecimal.ONE, lastMoment)).contains(new BigDecimal("99.00"));
-        assertThat(cards.creditIfAllowed(card.id(), BigDecimal.ONE, lastMoment)).contains(new BigDecimal("100.00"));
+        assertThat(cards.debitIfAllowed(card.id(), eur("1"), lastMoment)).contains(eur("99.00"));
+        assertThat(cards.creditIfAllowed(card.id(), eur("1"), lastMoment)).contains(eur("100.00"));
     }
 
     @Test
     void debitAndCreditAreEmptyForUnknownCard() {
-        assertThat(cards.debitIfAllowed(UUID.randomUUID(), BigDecimal.ONE, CREATED)).isEmpty();
-        assertThat(cards.creditIfAllowed(UUID.randomUUID(), BigDecimal.ONE, CREATED)).isEmpty();
+        assertThat(cards.debitIfAllowed(UUID.randomUUID(), eur("1"), CREATED)).isEmpty();
+        assertThat(cards.creditIfAllowed(UUID.randomUUID(), eur("1"), CREATED)).isEmpty();
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"0.00", "-1.00", "1.001"})
-    void debitAndCreditRejectInvalidAmounts(BigDecimal amount) {
+    void debitAndCreditRejectInvalidAmounts(String amount) {
         Card card = insert("100.00", ACTIVE);
 
-        assertThatIllegalArgumentException().isThrownBy(() -> cards.debitIfAllowed(card.id(), amount, CREATED));
-        assertThatIllegalArgumentException().isThrownBy(() -> cards.creditIfAllowed(card.id(), amount, CREATED));
+        assertThatIllegalArgumentException().isThrownBy(() -> cards.debitIfAllowed(card.id(), eur(amount), CREATED));
+        assertThatIllegalArgumentException().isThrownBy(() -> cards.creditIfAllowed(card.id(), eur(amount), CREATED));
 
         assertThat(cards.findById(card.id())).contains(card);
     }
@@ -184,6 +205,6 @@ class CardRepositoryIT {
     }
 
     private static Card card(String balance, CardStatus status) {
-        return new Card(UUID.randomUUID(), "Test Cardholder", new BigDecimal(balance), status, CREATED, CREATED, EXPIRES);
+        return new Card(UUID.randomUUID(), "Test Cardholder", eur(balance), status, CREATED, CREATED, EXPIRES);
     }
 }

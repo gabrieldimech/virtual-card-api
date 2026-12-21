@@ -1,5 +1,6 @@
 package com.virtualcard.transaction.service;
 
+import static com.virtualcard.common.domain.MoneyFixtures.eur;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -13,7 +14,6 @@ import com.virtualcard.transaction.domain.Transaction;
 import com.virtualcard.transaction.domain.TransactionStatus;
 import com.virtualcard.transaction.domain.TransactionType;
 import com.virtualcard.transaction.persistence.TransactionRepository;
-import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -45,12 +45,12 @@ class TransactionHistoryServiceTest {
     @Test
     void returnsTheRequestedPage() {
         Card card = new Card(
-                UUID.randomUUID(), "Test Cardholder", BigDecimal.TEN, CardStatus.ACTIVE, NOW, NOW, NOW.plusSeconds(60));
+                UUID.randomUUID(), "Test Cardholder", eur("10"), CardStatus.ACTIVE, NOW, NOW, NOW.plusSeconds(60));
         Transaction transaction = new Transaction(
                 UUID.randomUUID(),
                 card.id(),
                 TransactionType.TOP_UP,
-                BigDecimal.ONE,
+                eur("1"),
                 TransactionStatus.SUCCESSFUL,
                 null,
                 NOW);

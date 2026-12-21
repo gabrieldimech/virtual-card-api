@@ -44,11 +44,11 @@ export default function (data) {
   } else if (dice < 0.6) {
     response = http.get(`${card}/transactions`, { tags: { name: 'history' } });
   } else if (dice < 0.85) {
-    response = http.post(`${card}/spend`, JSON.stringify({ amount: 5 }), params(key));
+    response = http.post(`${card}/spend`, JSON.stringify({ amount: 5, currency: 'EUR' }), params(key));
   } else if (dice < 0.95) {
-    response = http.post(`${card}/top-ups`, JSON.stringify({ amount: 3 }), params(key));
+    response = http.post(`${card}/top-ups`, JSON.stringify({ amount: 3, currency: 'EUR' }), params(key));
   } else {
-    response = http.post(`${card}/top-ups`, JSON.stringify({ amount: 3 }), params(`${data.run}-replay`));
+    response = http.post(`${card}/top-ups`, JSON.stringify({ amount: 3, currency: 'EUR' }), params(`${data.run}-replay`));
   }
   check(response, { 'no server error or rate limit': (r) => r.status < 500 && r.status !== 429 });
 }

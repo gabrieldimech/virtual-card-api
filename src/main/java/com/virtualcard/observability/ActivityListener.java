@@ -36,7 +36,11 @@ class ActivityListener {
     @TransactionalEventListener
     void on(CardCreatedEvent event) {
         cardsCreated.increment();
-        log.info("Card created: cardId={} initialBalance={}", event.cardId(), event.initialBalance());
+        log.info(
+                "Card created: cardId={} initialBalance={} currency={}",
+                event.cardId(),
+                event.initialBalance().amount(),
+                event.initialBalance().currency());
     }
 
     @TransactionalEventListener
@@ -51,11 +55,12 @@ class ActivityListener {
                 .register(meters)
                 .increment();
         log.info(
-                "Payment recorded: cardId={} transactionId={} type={} amount={} status={} reason={}",
+                "Payment recorded: cardId={} transactionId={} type={} amount={} currency={} status={} reason={}",
                 payment.cardId(),
                 payment.id(),
                 payment.type(),
-                payment.amount(),
+                payment.amount().amount(),
+                payment.amount().currency(),
                 payment.status(),
                 reason);
     }

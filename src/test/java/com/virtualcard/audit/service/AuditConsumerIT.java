@@ -1,5 +1,6 @@
 package com.virtualcard.audit.service;
 
+import static com.virtualcard.common.domain.MoneyFixtures.eur;
 import static com.virtualcard.jooq.Tables.AUDIT_LOG;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
@@ -15,7 +16,6 @@ import com.virtualcard.card.service.CardService;
 import com.virtualcard.card.service.CreateCardCommand;
 import com.virtualcard.jooq.tables.records.AuditLogRecord;
 import com.virtualcard.transaction.service.PaymentService;
-import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -76,9 +76,9 @@ class AuditConsumerIT {
     @Test
     void cardAndPaymentEndUpInTheAuditLog() {
         UUID card = cards.createCard(
-                        new CreateCardCommand("Test Cardholder", new BigDecimal("100.50")), newKey())
+                        new CreateCardCommand("Test Cardholder", eur("100.50")), newKey())
                 .id();
-        payments.spend(card, new BigDecimal("1000.00"), newKey());
+        payments.spend(card, eur("1000.00"), newKey());
 
         awaitRows(card, 2);
 

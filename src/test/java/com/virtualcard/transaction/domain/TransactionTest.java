@@ -1,12 +1,12 @@
 package com.virtualcard.transaction.domain;
 
+import static com.virtualcard.common.domain.MoneyFixtures.eur;
 import static com.virtualcard.transaction.domain.TransactionStatus.DECLINED;
 import static com.virtualcard.transaction.domain.TransactionStatus.SUCCESSFUL;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
 import com.virtualcard.card.domain.DeclineReason;
-import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -22,7 +22,7 @@ class TransactionTest {
         Transaction transaction = transaction(type, "10", SUCCESSFUL, null);
 
         assertThat(transaction.type()).isEqualTo(type);
-        assertThat(transaction.amount()).isEqualTo(new BigDecimal("10.00"));
+        assertThat(transaction.amount()).isEqualTo(eur("10.00"));
         assertThat(transaction.declineReason()).isNull();
     }
 
@@ -59,6 +59,6 @@ class TransactionTest {
     private static Transaction transaction(
             TransactionType type, String amount, TransactionStatus status, DeclineReason reason) {
         return new Transaction(
-                UUID.randomUUID(), UUID.randomUUID(), type, new BigDecimal(amount), status, reason, Instant.EPOCH);
+                UUID.randomUUID(), UUID.randomUUID(), type, eur(amount), status, reason, Instant.EPOCH);
     }
 }

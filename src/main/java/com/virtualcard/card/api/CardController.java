@@ -3,6 +3,7 @@ package com.virtualcard.card.api;
 import com.virtualcard.card.domain.Card;
 import com.virtualcard.card.service.CardService;
 import com.virtualcard.card.service.CreateCardCommand;
+import com.virtualcard.common.domain.Money;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -40,7 +41,8 @@ class CardController {
             @RequestHeader("Idempotency-Key") @NotBlank @Size(max = 255) String idempotencyKey,
             @Valid @RequestBody CreateCardRequest request) {
         Card card = cardService.createCard(
-                new CreateCardCommand(request.cardholderName(), request.initialBalance()), idempotencyKey);
+                new CreateCardCommand(
+                        request.cardholderName(), new Money(request.initialBalance(), request.currency())), idempotencyKey);
         return ResponseEntity.created(URI.create("/api/v1/cards/" + card.id())).body(CardResponse.from(card));
     }
 

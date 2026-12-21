@@ -5,6 +5,7 @@ import static com.virtualcard.card.domain.CardStatus.BLOCKED;
 import static com.virtualcard.card.domain.CardStatus.CLOSED;
 import static com.virtualcard.card.domain.DeclineReason.CARD_EXPIRED;
 import static com.virtualcard.card.domain.DeclineReason.CARD_NOT_ACTIVE;
+import static com.virtualcard.card.domain.DeclineReason.CURRENCY_MISMATCH;
 import static com.virtualcard.card.domain.DeclineReason.INSUFFICIENT_FUNDS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
@@ -13,7 +14,8 @@ import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
 import com.virtualcard.card.domain.BalanceChange.Approved;
 import com.virtualcard.card.domain.BalanceChange.Declined;
-import java.math.BigDecimal;
+import com.virtualcard.common.domain.CurrencyCode;
+import com.virtualcard.common.domain.Money;
 import java.time.Instant;
 import java.util.UUID;
 import java.util.function.Function;
@@ -36,7 +38,7 @@ class CardTest {
 
         @Test
         void allowsZeroBalanceAndNormalisesScale() {
-            assertThat(card("0", ACTIVE).balance()).isEqualTo(new BigDecimal("0.00"));
+            assertThat(card("0", ACTIVE).balance()).isEqualTo(eur("0.00"));
         }
 
         @Test
@@ -50,7 +52,7 @@ class CardTest {
         @ValueSource(strings = {"", "   "})
         void rejectsBlankCardholderName(String name) {
             assertThatIllegalArgumentException()
-                    .isThrownBy(() -> new Card(ID, name, BigDecimal.TEN, ACTIVE, CREATED, CREATED, EXPIRES))
+                    .isThrownBy(() -> new Card(ID, name, eur("10"), ACTIVE, CREATED, CREATED, EXPIRES))
                     .withMessageContaining("cardholderName");
         }
     }
@@ -61,31 +63,59 @@ class CardTest {
         @ParameterizedTest
         @CsvSource({"30.00, 70.00", "0.01, 99.99", "99.99, 0.01", "30, 70.00"})
         void approvesWhenFundsAreSufficient(String amount, String newBalance) {
-            assertThat(card("100.00", ACTIVE).debit(new BigDecimal(amount), LATER)).isEqualTo(approved(newBalance));
+            assertThat(card("100.00", ACTIVE).debit(eur(amount), LATER)).isEqualTo(approved(newBalance));
         }
 
         @ParameterizedTest
         @ValueSource(strings = {"100.00", "100", "100.0"})
         void approvesExactBalanceLeavingZero(String amount) {
-            assertThat(card("100.00", ACTIVE).debit(new BigDecimal(amount), LATER)).isEqualTo(approved("0.00"));
+            assertThat(card("100.00", ACTIVE).debit(eur(amount), LATER)).isEqualTo(approved("0.00"));
         }
 
         @ParameterizedTest
         @CsvSource({"100.00, 100.01", "0.00, 0.01"})
         void declinesWhenAmountExceedsBalance(String balance, String amount) {
-            assertThat(card(balance, ACTIVE).debit(new BigDecimal(amount), LATER))
+            assertThat(card(balance, ACTIVE).debit(eur(amount), LATER))
                     .isEqualTo(new Declined(INSUFFICIENT_FUNDS));
         }
 
         @ParameterizedTest
         @EnumSource(value = CardStatus.class, names = "ACTIVE", mode = EnumSource.Mode.EXCLUDE)
         void declinesInactiveCard(CardStatus status) {
-            assertThat(card("100.00", status).debit(BigDecimal.ONE, LATER)).isEqualTo(new Declined(CARD_NOT_ACTIVE));
+            assertThat(card("100.00", status).debit(eur("1"), LATER)).isEqualTo(new Declined(CARD_NOT_ACTIVE));
         }
 
         @Test
         void reportsInactiveCardBeforeInsufficientFunds() {
-            assertThat(card("0.00", BLOCKED).debit(BigDecimal.ONE, LATER)).isEqualTo(new Declined(CARD_NOT_ACTIVE));
+            assertThat(card("0.00", BLOCKED).debit(eur("1"), LATER)).isEqualTo(new Declined(CARD_NOT_ACTIVE));
+        }
+
+        @Test
+        void declinesPaymentInAnotherCurrency() {
+            assertThat(card("100.00", ACTIVE).debit(Money.of("1.00", CurrencyCode.USD), LATER))
+                    .isEqualTo(new Declined(CURRENCY_MISMATCH));
+        }
+
+        @Test
+        void reportsCurrencyMismatchBeforeInsufficientFunds() {
+            assertThat(card("0.00", ACTIVE).debit(Money.of("1.00", CurrencyCode.GBP), LATER))
+                    .isEqualTo(new Declined(CURRENCY_MISMATCH));
+        }
+
+        @Test
+        void reportsInactiveCardBeforeCurrencyMismatch() {
+            assertThat(card("100.00", BLOCKED).debit(Money.of("1.00", CurrencyCode.USD), LATER))
+                    .isEqualTo(new Declined(CARD_NOT_ACTIVE));
+        }
+
+        @Test
+        void approvesInTheCardsOwnCurrency() {
+            Card usd = new Card(
+                    ID, "Test Cardholder", Money.of("100.00", CurrencyCode.USD), ACTIVE, CREATED, CREATED, EXPIRES);
+
+            assertThat(usd.currency()).isEqualTo(CurrencyCode.USD);
+            assertThat(usd.debit(Money.of("30.00", CurrencyCode.USD), LATER))
+                    .isEqualTo(new Approved(Money.of("70.00", CurrencyCode.USD)));
         }
 
         @ParameterizedTest
@@ -101,13 +131,19 @@ class CardTest {
         @ParameterizedTest
         @CsvSource({"100.00, 50.00, 150.00", "0.00, 0.01, 0.01", "99.99, 0.01, 100.00"})
         void approvesOnActiveCard(String balance, String amount, String newBalance) {
-            assertThat(card(balance, ACTIVE).credit(new BigDecimal(amount), LATER)).isEqualTo(approved(newBalance));
+            assertThat(card(balance, ACTIVE).credit(eur(amount), LATER)).isEqualTo(approved(newBalance));
         }
 
         @ParameterizedTest
         @EnumSource(value = CardStatus.class, names = "ACTIVE", mode = EnumSource.Mode.EXCLUDE)
         void declinesInactiveCard(CardStatus status) {
-            assertThat(card("100.00", status).credit(BigDecimal.ONE, LATER)).isEqualTo(new Declined(CARD_NOT_ACTIVE));
+            assertThat(card("100.00", status).credit(eur("1"), LATER)).isEqualTo(new Declined(CARD_NOT_ACTIVE));
+        }
+
+        @Test
+        void declinesTopUpInAnotherCurrency() {
+            assertThat(card("100.00", ACTIVE).credit(Money.of("1.00", CurrencyCode.USD), LATER))
+                    .isEqualTo(new Declined(CURRENCY_MISMATCH));
         }
 
         @ParameterizedTest
@@ -126,14 +162,14 @@ class CardTest {
 
             assertThat(card.isExpired(EXPIRES.minusNanos(1))).isFalse();
             assertThat(card.isExpired(EXPIRES)).isTrue();
-            assertThat(card.debit(BigDecimal.ONE, EXPIRES.minusNanos(1))).isEqualTo(approved("99.00"));
+            assertThat(card.debit(eur("1"), EXPIRES.minusNanos(1))).isEqualTo(approved("99.00"));
         }
 
         @ParameterizedTest
         @EnumSource(CardStatus.class)
         void expiryIsTheReasonWhateverTheStatusOrBalance(CardStatus status) {
-            assertThat(card("0.00", status).debit(BigDecimal.ONE, EXPIRES)).isEqualTo(new Declined(CARD_EXPIRED));
-            assertThat(card("0.00", status).credit(BigDecimal.ONE, EXPIRES)).isEqualTo(new Declined(CARD_EXPIRED));
+            assertThat(card("0.00", status).debit(eur("1"), EXPIRES)).isEqualTo(new Declined(CARD_EXPIRED));
+            assertThat(card("0.00", status).credit(eur("1"), EXPIRES)).isEqualTo(new Declined(CARD_EXPIRED));
         }
     }
 
@@ -145,7 +181,7 @@ class CardTest {
         void allowsTransition(CardStatus from, CardStatus to) {
             assertThat(from.canTransitionTo(to)).isTrue();
             assertThat(card("100.00", from).changeStatus(to, LATER))
-                    .isEqualTo(new Card(ID, "Test Cardholder", new BigDecimal("100.00"), to, CREATED, LATER, EXPIRES));
+                    .isEqualTo(new Card(ID, "Test Cardholder", eur("100.00"), to, CREATED, LATER, EXPIRES));
         }
 
         @ParameterizedTest
@@ -167,20 +203,24 @@ class CardTest {
         }
     }
 
-    private static void assertRejectsInvalidAmounts(Function<BigDecimal, BalanceChange> operation) {
+    private static void assertRejectsInvalidAmounts(Function<Money, BalanceChange> operation) {
         for (String amount : new String[] {"0", "0.00", "-0.01", "-100.00", "1.001"}) {
             assertThatIllegalArgumentException()
                     .as("amount %s", amount)
-                    .isThrownBy(() -> operation.apply(new BigDecimal(amount)));
+                    .isThrownBy(() -> operation.apply(eur(amount)));
         }
         assertThatNullPointerException().isThrownBy(() -> operation.apply(null));
     }
 
+    private static Money eur(String amount) {
+        return Money.of(amount, CurrencyCode.EUR);
+    }
+
     private static Approved approved(String newBalance) {
-        return new Approved(new BigDecimal(newBalance));
+        return new Approved(eur(newBalance));
     }
 
     private static Card card(String balance, CardStatus status) {
-        return new Card(ID, "Test Cardholder", new BigDecimal(balance), status, CREATED, CREATED, EXPIRES);
+        return new Card(ID, "Test Cardholder", eur(balance), status, CREATED, CREATED, EXPIRES);
     }
 }

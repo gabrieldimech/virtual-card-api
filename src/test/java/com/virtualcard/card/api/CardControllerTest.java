@@ -1,7 +1,10 @@
 package com.virtualcard.card.api;
 
+import static com.virtualcard.common.domain.MoneyFixtures.eur;
+import static com.virtualcard.common.domain.MoneyFixtures.usd;
 import static org.hamcrest.Matchers.hasItem;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -19,7 +22,6 @@ import com.virtualcard.card.domain.InvalidStatusTransitionException;
 import com.virtualcard.card.service.CardService;
 import com.virtualcard.card.service.CreateCardCommand;
 import com.virtualcard.idempotency.domain.IdempotencyConflictException;
-import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -51,7 +53,7 @@ class CardControllerTest {
 
     @Test
     void createReturns201WithLocation() throws Exception {
-        when(cardService.createCard(new CreateCardCommand("Test Cardholder", new BigDecimal("100.50")), "key-1"))
+        when(cardService.createCard(new CreateCardCommand("Test Cardholder", eur("100.50")), "key-1"))
                 .thenReturn(card(CardStatus.ACTIVE));
 
         mvc.perform(create(VALID_BODY))
@@ -60,9 +62,31 @@ class CardControllerTest {
                 .andExpect(jsonPath("$.id").value(ID.toString()))
                 .andExpect(jsonPath("$.cardholderName").value("Test Cardholder"))
                 .andExpect(jsonPath("$.balance").value(100.50))
+                .andExpect(jsonPath("$.currency").value("EUR"))
                 .andExpect(jsonPath("$.status").value("ACTIVE"))
                 .andExpect(jsonPath("$.createdAt").value("2026-01-01T10:00:00Z"))
                 .andExpect(jsonPath("$.expiresAt").value("2029-01-01T10:00:00Z"));
+    }
+
+    @Test
+    void createInTheRequestedCurrency() throws Exception {
+        when(cardService.createCard(new CreateCardCommand("Test Cardholder", usd("100.50")), "key-1"))
+                .thenReturn(card(CardStatus.ACTIVE));
+
+        mvc.perform(create("{\"cardholderName\":\"Test Cardholder\",\"initialBalance\":100.50,\"currency\":\"USD\"}"))
+                .andExpect(status().isCreated());
+
+        verify(cardService).createCard(new CreateCardCommand("Test Cardholder", usd("100.50")), "key-1");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"JPY", "usd", "", "123"})
+    void createRejectsUnsupportedCurrency(String currency) throws Exception {
+        mvc.perform(create("{\"cardholderName\":\"A\",\"initialBalance\":1,\"currency\":\"" + currency + "\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
+
+        verifyNoInteractions(cardService);
     }
 
     @ParameterizedTest
@@ -230,6 +254,6 @@ class CardControllerTest {
     }
 
     private static Card card(CardStatus status) {
-        return new Card(ID, "Test Cardholder", new BigDecimal("100.50"), status, NOW, NOW, Instant.parse("2029-01-01T10:00:00Z"));
+        return new Card(ID, "Test Cardholder", eur("100.50"), status, NOW, NOW, Instant.parse("2029-01-01T10:00:00Z"));
     }
 }

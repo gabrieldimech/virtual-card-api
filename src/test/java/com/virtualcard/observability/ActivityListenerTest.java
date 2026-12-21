@@ -1,5 +1,6 @@
 package com.virtualcard.observability;
 
+import static com.virtualcard.common.domain.MoneyFixtures.eur;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.virtualcard.card.domain.CardCreatedEvent;
@@ -10,7 +11,6 @@ import com.virtualcard.transaction.domain.TransactionStatus;
 import com.virtualcard.transaction.domain.TransactionType;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
-import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -24,7 +24,7 @@ class ActivityListenerTest {
     void countsCreatedCards() {
         assertThat(meters.get("cards.created").counter().count()).isZero();
 
-        listener.on(new CardCreatedEvent(UUID.randomUUID(), BigDecimal.TEN, Instant.EPOCH));
+        listener.on(new CardCreatedEvent(UUID.randomUUID(), eur("10"), Instant.EPOCH));
 
         assertThat(meters.get("cards.created").counter().count()).isEqualTo(1);
     }
@@ -54,6 +54,6 @@ class ActivityListenerTest {
     private static PaymentRecordedEvent payment(TransactionType type, DeclineReason reason) {
         TransactionStatus status = reason == null ? TransactionStatus.SUCCESSFUL : TransactionStatus.DECLINED;
         return new PaymentRecordedEvent(new Transaction(
-                UUID.randomUUID(), UUID.randomUUID(), type, BigDecimal.ONE, status, reason, Instant.EPOCH));
+                UUID.randomUUID(), UUID.randomUUID(), type, eur("1"), status, reason, Instant.EPOCH));
     }
 }

@@ -1,7 +1,7 @@
 package com.virtualcard.card.domain;
 
-import com.virtualcard.common.domain.MoneyUtil;
-import java.math.BigDecimal;
+import com.virtualcard.common.domain.CurrencyCode;
+import com.virtualcard.common.domain.Money;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
@@ -13,7 +13,7 @@ import java.util.UUID;
 public record Card(
         UUID id,
         String cardholderName,
-        BigDecimal balance,
+        Money balance,
         CardStatus status,
         Instant createdAt,
         Instant updatedAt,
@@ -28,10 +28,15 @@ public record Card(
         if (cardholderName.isBlank()) {
             throw new IllegalArgumentException("cardholderName must not be blank");
         }
-        balance = MoneyUtil.normalise(balance);
-        if (balance.signum() < 0) {
+        Objects.requireNonNull(balance, "balance must not be null");
+        if (balance.isNegative()) {
             throw new IllegalArgumentException("balance must not be negative");
         }
+    }
+
+    /** The card holds money in one currency, set when it is created. */
+    public CurrencyCode currency() {
+        return balance.currency();
     }
 
     public boolean isExpired(Instant now) {
@@ -39,39 +44,50 @@ public record Card(
     }
 
     /**
-     * Evaluates taking an amount from the card. An expired or inactive card is declined before funds are checked.
-     * Expiry comes first, so the reason is the same before and after the expiry job closes the card.
+     * Evaluates taking an amount from the card. An expired or inactive card is declined first, then a payment in
+     * another currency, and only then are funds checked. Expiry comes first, so the reason is the same before and
+     * after the expiry job closes the card.
      *
-     * @throws IllegalArgumentException if the amount is not a valid positive amount
+     * @throws IllegalArgumentException if the amount is not positive
      */
-    public BalanceChange debit(BigDecimal amount, Instant now) {
-        BigDecimal debit = MoneyUtil.requirePositive(amount);
-        if (isExpired(now)) {
-            return new BalanceChange.Declined(DeclineReason.CARD_EXPIRED);
+    public BalanceChange debit(Money amount, Instant now) {
+        Money debit = amount.requirePositive();
+        DeclineReason refused = refusal(debit, now);
+        if (refused != null) {
+            return new BalanceChange.Declined(refused);
         }
-        if (status != CardStatus.ACTIVE) {
-            return new BalanceChange.Declined(DeclineReason.CARD_NOT_ACTIVE);
-        }
-        if (balance.compareTo(debit) < 0) {
+        if (balance.isLessThan(debit)) {
             return new BalanceChange.Declined(DeclineReason.INSUFFICIENT_FUNDS);
         }
-        return new BalanceChange.Approved(balance.subtract(debit));
+        return new BalanceChange.Approved(balance.minus(debit));
     }
 
     /**
-     * Evaluates adding an amount to the card.
+     * Evaluates adding an amount to the card, declining it for the same reasons as a debit except funds.
      *
-     * @throws IllegalArgumentException if the amount is not a valid positive amount
+     * @throws IllegalArgumentException if the amount is not positive
      */
-    public BalanceChange credit(BigDecimal amount, Instant now) {
-        BigDecimal credit = MoneyUtil.requirePositive(amount);
+    public BalanceChange credit(Money amount, Instant now) {
+        Money credit = amount.requirePositive();
+        DeclineReason refused = refusal(credit, now);
+        if (refused != null) {
+            return new BalanceChange.Declined(refused);
+        }
+        return new BalanceChange.Approved(balance.plus(credit));
+    }
+
+    /** @return why any payment of this amount is refused now, or null if it may go ahead */
+    private DeclineReason refusal(Money amount, Instant now) {
         if (isExpired(now)) {
-            return new BalanceChange.Declined(DeclineReason.CARD_EXPIRED);
+            return DeclineReason.CARD_EXPIRED;
         }
         if (status != CardStatus.ACTIVE) {
-            return new BalanceChange.Declined(DeclineReason.CARD_NOT_ACTIVE);
+            return DeclineReason.CARD_NOT_ACTIVE;
         }
-        return new BalanceChange.Approved(balance.add(credit));
+        if (!amount.isIn(currency())) {
+            return DeclineReason.CURRENCY_MISMATCH;
+        }
+        return null;
     }
 
     /**

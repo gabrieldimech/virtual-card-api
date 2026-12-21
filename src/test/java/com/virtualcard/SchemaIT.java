@@ -41,7 +41,7 @@ class SchemaIT {
         assertThat(flyway.info().applied())
                 .extracting(MigrationInfo::getScript)
                 .contains("V1__init.sql", "V2__outbox_and_audit_log.sql", "V3__outbox_order_per_aggregate.sql",
-                        "V4__card_expiry.sql");
+                        "V4__card_expiry.sql", "V5__currency.sql");
         assertThat(flyway.info().pending()).isEmpty();
 
         assertThat(dsl.fetchCount(CARD)).isNotNegative();
@@ -110,12 +110,52 @@ class SchemaIT {
         assertThat(dsl.fetchExists(CARD_TRANSACTION, CARD_TRANSACTION.ID.eq(transactionId))).isTrue();
     }
 
+    @Test
+    void currencyIsRequiredAndLimitedToTheSupportedCodes() {
+        assertThatThrownBy(() -> insertCard("10.00", "JPY"))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("ck_card_currency");
+        assertThatThrownBy(() -> dsl.insertInto(CARD)
+                        .set(CARD.ID, UUID.randomUUID())
+                        .set(CARD.CARDHOLDER_NAME, "Test Cardholder")
+                        .set(CARD.BALANCE, BigDecimal.TEN)
+                        .set(CARD.STATUS, "ACTIVE")
+                        .set(CARD.EXPIRES_AT, OffsetDateTime.now().plusYears(1))
+                        .execute())
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("currency");
+
+        UUID cardId = insertCard("10.00");
+        assertThatThrownBy(() -> insertTransaction(cardId, "1.00", "DECLINED", "JPY"))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("ck_card_transaction_currency");
+    }
+
+    @Test
+    void rejectsSuccessfulTransactionInAnotherCurrencyThanTheCard() {
+        UUID cardId = insertCard("10.00", "USD");
+
+        assertThatThrownBy(() -> insertTransaction(cardId, "1.00", "SUCCESSFUL", "EUR"))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("is in EUR, but its card is not");
+
+        insertTransaction(cardId, "1.00", "SUCCESSFUL", "USD");
+        // A decline moves no money, so it keeps the currency that was asked for
+        insertTransaction(cardId, "1.00", "DECLINED", "EUR");
+        assertThat(dsl.fetchCount(CARD_TRANSACTION, CARD_TRANSACTION.CARD_ID.eq(cardId))).isEqualTo(2);
+    }
+
     private UUID insertCard(String balance) {
+        return insertCard(balance, "EUR");
+    }
+
+    private UUID insertCard(String balance, String currency) {
         UUID id = UUID.randomUUID();
         dsl.insertInto(CARD)
                 .set(CARD.ID, id)
                 .set(CARD.CARDHOLDER_NAME, "Test Cardholder")
                 .set(CARD.BALANCE, new BigDecimal(balance))
+                .set(CARD.CURRENCY, currency)
                 .set(CARD.STATUS, "ACTIVE")
                 .set(CARD.EXPIRES_AT, OffsetDateTime.now().plusYears(1))
                 .execute();
@@ -123,13 +163,19 @@ class SchemaIT {
     }
 
     private UUID insertTransaction(UUID cardId, String amount) {
+        return insertTransaction(cardId, amount, "SUCCESSFUL", "EUR");
+    }
+
+    private UUID insertTransaction(UUID cardId, String amount, String status, String currency) {
         UUID id = UUID.randomUUID();
         dsl.insertInto(CARD_TRANSACTION)
                 .set(CARD_TRANSACTION.ID, id)
                 .set(CARD_TRANSACTION.CARD_ID, cardId)
                 .set(CARD_TRANSACTION.TYPE, "INITIAL_LOAD")
                 .set(CARD_TRANSACTION.AMOUNT, new BigDecimal(amount))
-                .set(CARD_TRANSACTION.STATUS, "SUCCESSFUL")
+                .set(CARD_TRANSACTION.STATUS, status)
+                .set(CARD_TRANSACTION.DECLINE_REASON, status.equals("DECLINED") ? "CURRENCY_MISMATCH" : null)
+                .set(CARD_TRANSACTION.CURRENCY, currency)
                 .execute();
         return id;
     }

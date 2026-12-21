@@ -1,5 +1,6 @@
 package com.virtualcard.transaction.service;
 
+import static com.virtualcard.common.domain.MoneyFixtures.eur;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 
@@ -12,7 +13,6 @@ import com.virtualcard.transaction.domain.Transaction;
 import com.virtualcard.transaction.domain.TransactionStatus;
 import com.virtualcard.transaction.domain.TransactionType;
 import com.virtualcard.transaction.persistence.TransactionRepository;
-import java.math.BigDecimal;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -35,13 +35,13 @@ class TransactionHistoryServiceIT {
     @Test
     void listsTransactionsInPagesNewestFirst() {
         Card card = cardService.createCard(
-                new CreateCardCommand("Cardholder " + UUID.randomUUID(), new BigDecimal("100.00")),
+                new CreateCardCommand("Cardholder " + UUID.randomUUID(), eur("100.00")),
                 UUID.randomUUID().toString());
         Transaction topUp = new Transaction(
                 UUID.randomUUID(),
                 card.id(),
                 TransactionType.TOP_UP,
-                BigDecimal.ONE,
+                eur("1"),
                 TransactionStatus.SUCCESSFUL,
                 null,
                 card.createdAt().plusSeconds(1));

@@ -3,8 +3,8 @@ package com.virtualcard.transaction.service;
 import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import com.virtualcard.card.domain.DeclineReason;
+import com.virtualcard.common.domain.Money;
 import com.virtualcard.transaction.domain.Transaction;
-import java.math.BigDecimal;
 import java.util.UUID;
 
 /**
@@ -21,7 +21,7 @@ import java.util.UUID;
 public sealed interface PaymentResult {
 
     /** @param newBalance the card's balance right after this payment */
-    record Approved(Transaction transaction, BigDecimal newBalance) implements PaymentResult {}
+    record Approved(Transaction transaction, Money newBalance) implements PaymentResult {}
 
     /** @param transactionId the DECLINED ledger row */
     record Declined(DeclineReason reason, UUID transactionId) implements PaymentResult {}

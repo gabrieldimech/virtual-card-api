@@ -40,7 +40,10 @@ public class OutboxWriter {
 
     @EventListener
     public void on(CardCreatedEvent event) {
-        write("CardCreated", event.cardId(), new CardCreatedPayload(event.cardId(), event.initialBalance()));
+        write("CardCreated", event.cardId(), new CardCreatedPayload(
+                        event.cardId(),
+                        event.initialBalance().amount(),
+                        event.initialBalance().currency().name()));
     }
 
     @EventListener
@@ -53,11 +56,12 @@ public class OutboxWriter {
                         transaction.id(),
                         transaction.cardId(),
                         transaction.type().name(),
-                        transaction.amount(),
+                        transaction.amount().amount(),
                         transaction.status().name(),
                         transaction.declineReason() == null
                                 ? null
-                                : transaction.declineReason().name()));
+                                : transaction.declineReason().name(),
+                        transaction.amount().currency().name()));
     }
 
     private void write(String eventType, UUID cardId, Object payload) {

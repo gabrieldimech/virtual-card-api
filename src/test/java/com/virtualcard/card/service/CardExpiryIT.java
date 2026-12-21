@@ -1,5 +1,6 @@
 package com.virtualcard.card.service;
 
+import static com.virtualcard.common.domain.MoneyFixtures.eur;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.virtualcard.PostgresTestConfiguration;
@@ -14,7 +15,6 @@ import com.virtualcard.transaction.service.PaymentResult;
 import com.virtualcard.transaction.service.PaymentService;
 import com.virtualcard.transaction.service.Reconciliation;
 import com.virtualcard.transaction.service.TransactionHistoryService;
-import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -125,7 +125,7 @@ class CardExpiryIT {
 
         Card card = cardService.getCard(cardId);
         assertThat(card.status()).isEqualTo(CardStatus.ACTIVE);
-        assertThat(card.balance()).isEqualTo(new BigDecimal("100.00"));
+        assertThat(card.balance()).isEqualTo(eur("100.00"));
         assertThat(history.list(cardId, 0, 10))
                 .filteredOn(row -> row.status() == TransactionStatus.DECLINED)
                 .hasSize(2)
@@ -143,7 +143,7 @@ class CardExpiryIT {
 
         Card card = cardService.getCard(cardId);
         assertThat(card.status()).isEqualTo(CardStatus.CLOSED);
-        assertThat(card.balance()).isEqualTo(new BigDecimal("100.00"));
+        assertThat(card.balance()).isEqualTo(eur("100.00"));
         assertExpired(spend(cardId));
     }
 
@@ -174,7 +174,7 @@ class CardExpiryIT {
 
         transaction.executeWithoutResult(status -> {
             // A payment that has changed the card but not committed yet
-            assertThat(cards.debitIfAllowed(busy, BigDecimal.ONE, CREATED)).isPresent();
+            assertThat(cards.debitIfAllowed(busy, eur("1"), CREATED)).isPresent();
             clock.set(EXPIRES);
             assertThat(CompletableFuture.runAsync(job::closeExpiredCards)).succeedsWithin(Duration.ofSeconds(10));
         });
@@ -192,22 +192,22 @@ class CardExpiryIT {
     }
 
     private PaymentResult spend(UUID cardId) {
-        return payments.spend(cardId, BigDecimal.TEN, newKey());
+        return payments.spend(cardId, eur("10"), newKey());
     }
 
     private PaymentResult topUp(UUID cardId) {
-        return payments.topUp(cardId, BigDecimal.TEN, newKey());
+        return payments.topUp(cardId, eur("10"), newKey());
     }
 
     private UUID createCard() {
         return cardService
-                .createCard(new CreateCardCommand("Test Cardholder", new BigDecimal("100.00")), newKey())
+                .createCard(new CreateCardCommand("Test Cardholder", eur("100.00")), newKey())
                 .id();
     }
 
     private UUID insertCard(CardStatus status, Instant expiresAt) {
         UUID id = UUID.randomUUID();
-        cards.insert(new Card(id, "Test Cardholder", BigDecimal.TEN, status, CREATED, CREATED, expiresAt));
+        cards.insert(new Card(id, "Test Cardholder", eur("10"), status, CREATED, CREATED, expiresAt));
         return id;
     }
 

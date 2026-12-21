@@ -31,7 +31,7 @@ public class InitialLoadRecorder {
     @EventListener
     public void on(CardCreatedEvent event) {
         // Ledger amounts must be positive. Without a row, the ledger still sums to the zero balance.
-        if (event.initialBalance().signum() > 0) {
+        if (event.initialBalance().isPositive()) {
             transactions.insert(new Transaction(
                     UUID.randomUUID(),
                     event.cardId(),

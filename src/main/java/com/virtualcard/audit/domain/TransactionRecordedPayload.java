@@ -10,4 +10,10 @@ import java.util.UUID;
  * @param declineReason null unless the status is DECLINED
  */
 public record TransactionRecordedPayload(
-        UUID transactionId, UUID cardId, String type, BigDecimal amount, String status, String declineReason) {}
+        UUID transactionId,
+        UUID cardId,
+        String type,
+        BigDecimal amount,
+        String status,
+        String declineReason,
+        String currency) {}

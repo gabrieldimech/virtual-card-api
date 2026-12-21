@@ -73,7 +73,7 @@ Interactive documentation is at http://localhost:8080/swagger-ui/index.html whil
 ```bash
 curl -i http://localhost:8080/api/v1/cards \
   -H 'Content-Type: application/json' -H "Idempotency-Key: $(uuidgen)" \
-  -d '{"cardholderName": "Jane Doe", "initialBalance": 100.00}'
+  -d '{"cardholderName": "Jane Doe", "initialBalance": 100.00, "currency": "EUR"}'
 
 CARD=<id from the response>
 
@@ -81,17 +81,22 @@ CARD=<id from the response>
 KEY=$(uuidgen)
 curl -i http://localhost:8080/api/v1/cards/$CARD/spend \
   -H 'Content-Type: application/json' -H "Idempotency-Key: $KEY" \
-  -d '{"amount": 30.25}'
+  -d '{"amount": 30.25, "currency": "EUR"}'
 
 # Top up
 curl -i http://localhost:8080/api/v1/cards/$CARD/top-ups \
   -H 'Content-Type: application/json' -H "Idempotency-Key: $(uuidgen)" \
-  -d '{"amount": 10.00}'
+  -d '{"amount": 10.00, "currency": "EUR"}'
 
 # Declined: more than the balance
 curl -i http://localhost:8080/api/v1/cards/$CARD/spend \
   -H 'Content-Type: application/json' -H "Idempotency-Key: $(uuidgen)" \
-  -d '{"amount": 5000.00}'
+  -d '{"amount": 5000.00, "currency": "EUR"}'
+
+# Declined: not the card's currency
+curl -i http://localhost:8080/api/v1/cards/$CARD/spend \
+  -H 'Content-Type: application/json' -H "Idempotency-Key: $(uuidgen)" \
+  -d '{"amount": 1.00, "currency": "USD"}'
 
 # Block the card. "ACTIVE" unblocks it, "CLOSED" is final.
 curl -i -X PATCH http://localhost:8080/api/v1/cards/$CARD/status \
@@ -119,20 +124,22 @@ Errors use the RFC 9457 problem format:
 
 | Status | Meaning |
 |---|---|
-| 400 | Invalid request or missing `Idempotency-Key` |
+| 400 | Invalid request, unsupported currency or missing `Idempotency-Key` |
 | 404 | Unknown card |
 | 409 | Key already used for a different request, or status change not allowed |
-| 422 | Payment declined: `INSUFFICIENT_FUNDS`, `CARD_NOT_ACTIVE` or `CARD_EXPIRED` |
+| 422 | Payment declined: `INSUFFICIENT_FUNDS`, `CARD_NOT_ACTIVE`, `CARD_EXPIRED` or `CURRENCY_MISMATCH` |
 | 413 | Request body over 16 KB |
 | 429 | Too many requests; `Retry-After` says how many seconds to wait |
 
-Amounts have at most two decimal places. The largest amount per request is set by `virtual-card.limits` in `application.yml`, 10,000 by default. There is one currency, which the API does not name.
+Amounts have at most two decimal places. The largest amount per request is set by `virtual-card.limits` in `application.yml`, 10,000 by default. The limits are the same number in every currency.
+
+Each card holds one currency, `EUR`, `USD` or `GBP`, chosen when it is created; without one it is `EUR`. Spends and top-ups must name their currency. One in another currency than the card's is declined with `CURRENCY_MISMATCH` and kept in the history, like other declines. There are no exchange rates. Cards, transactions and events all include the currency.
 
 ## Idempotency
 
 Creating a card, spending and topping up require an `Idempotency-Key` header, a unique value of up to 255 characters chosen by the client. After a timeout or a lost connection, the client can send the same request with the same key and cannot be charged twice.
 
-- **Same key, same request:** the original result is returned, even if the card has changed since. A decline is replayed too, so a customer who tops up and tries again needs a new key.
+- **Same key, same request:** the original result is returned, even if the card has changed since. Requests and results stored before cards had a currency were in euros, and still replay: a EUR amount hashes as it did then, and a stored amount without a currency is read as EUR. A decline is replayed too, so a customer who tops up and tries again needs a new key.
 - **Same key, different request:** 409. The comparison covers the operation, the card and the body, so using a key again on another card is also a conflict.
 - **Scope:** a key belongs to one operation. The same value can be used once for a spend and once for a top-up. Keys are shared by all callers, because the API has no authentication. With it, they should be scoped to each client.
 - **What is remembered:** successes and declines. Invalid requests, unknown cards and server errors leave the key unused.
@@ -277,7 +284,7 @@ A spend is a single statement:
 
 ```sql
 UPDATE card SET balance = balance - :amount
-WHERE id = :id AND status = 'ACTIVE' AND expires_at > :now AND balance >= :amount
+WHERE id = :id AND status = 'ACTIVE' AND expires_at > :now AND currency = :currency AND balance >= :amount
 RETURNING balance
 ```
 
@@ -325,7 +332,8 @@ A polling publisher was chosen over change data capture. Debezium can read the s
 
 ### Smaller decisions
 
-- **Money** is `BigDecimal` and `NUMERIC(19,2)`. More than two decimal places is rejected, never rounded. Currencies with three decimal places, or none, would need a currency on the card.
+- **Money** is a `Money` value object: a `BigDecimal` amount with two decimal places and a currency, stored as `NUMERIC(19,2)` and `CHAR(3)`. More than two decimal places is rejected, never rounded. Adding or comparing two currencies throws, because without exchange rates that is always a bug. Only currencies with two decimal places are supported; JPY (none) or BHD (three) would need the scale to depend on the currency.
+- **Currency** belongs to the card and cannot change. A mismatch is declined, not converted, because converting needs a rate source, a spread and a record of the rate used, none of which exist yet. The conditional UPDATE checks the currency too, and a trigger refuses a successful ledger row in another currency than its card's, so the ledger of a card always adds up in one currency. A declined row keeps the currency that was asked for.
 - **`PENDING`** exists in the model, as the brief asks, but nothing creates it yet. It is reserved for payments that are authorised first and captured later.
 - **Errors** use Spring's `ProblemDetail` with a stable `type`, so clients do not have to parse messages.
 - **Expiry** is checked by each payment, so it does not depend on when the expiry job runs.
@@ -394,7 +402,7 @@ With more time, roughly in this order:
 5. Kafka as a separate health indicator and a metric for the age of the oldest unpublished event. Today an outage only shows in the logs.
 6. A 503 with `Retry-After` when the database is overloaded, instead of a general 500.
 7. A build pipeline, a container image, tracing, dashboards and alerts.
-8. Product features: several currencies, spending limits per card or period, refunds, and authorise and capture.
+8. Product features: exchange rates for payments in another currency than the card's, spending limits per card or period, refunds, and authorise and capture.
 
 ## Learning strategy
 

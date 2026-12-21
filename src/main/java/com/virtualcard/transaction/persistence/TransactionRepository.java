@@ -1,10 +1,12 @@
 package com.virtualcard.transaction.persistence;
 
+import static com.virtualcard.jooq.Tables.CARD;
 import static com.virtualcard.jooq.Tables.CARD_TRANSACTION;
 
-import com.virtualcard.common.domain.MoneyUtil;
-import com.virtualcard.jooq.tables.records.CardTransactionRecord;
 import com.virtualcard.card.domain.DeclineReason;
+import com.virtualcard.common.domain.CurrencyCode;
+import com.virtualcard.common.domain.Money;
+import com.virtualcard.jooq.tables.records.CardTransactionRecord;
 import com.virtualcard.transaction.domain.Transaction;
 import com.virtualcard.transaction.domain.TransactionStatus;
 import com.virtualcard.transaction.domain.TransactionType;
@@ -32,7 +34,8 @@ public class TransactionRepository {
                 .set(CARD_TRANSACTION.ID, transaction.id())
                 .set(CARD_TRANSACTION.CARD_ID, transaction.cardId())
                 .set(CARD_TRANSACTION.TYPE, transaction.type().name())
-                .set(CARD_TRANSACTION.AMOUNT, transaction.amount())
+                .set(CARD_TRANSACTION.AMOUNT, transaction.amount().amount())
+                .set(CARD_TRANSACTION.CURRENCY, transaction.amount().currency().name())
                 .set(CARD_TRANSACTION.STATUS, transaction.status().name())
                 .set(CARD_TRANSACTION.DECLINE_REASON, declineReason == null ? null : declineReason.name())
                 .set(CARD_TRANSACTION.CREATED_AT, transaction.createdAt().atOffset(ZoneOffset.UTC))
@@ -58,19 +61,25 @@ public class TransactionRepository {
     }
 
     /**
-     * Returns the balance the ledger implies: SUCCESSFUL loads and top-ups minus SUCCESSFUL spends, or zero if
-     * there are none.
+     * Returns the balance the ledger implies, in the card's currency: SUCCESSFUL loads and top-ups minus SUCCESSFUL
+     * spends, or zero if there are none. The database refuses SUCCESSFUL rows in another currency than the card's.
+     *
+     * @throws IllegalArgumentException if the card does not exist
      */
-    public BigDecimal sumSuccessfulByCard(UUID cardId) {
-        BigDecimal sum = dsl.select(DSL.sum(DSL.when(
-                                CARD_TRANSACTION.TYPE.eq(TransactionType.SPEND.name()), CARD_TRANSACTION.AMOUNT.neg())
-                        .otherwise(CARD_TRANSACTION.AMOUNT)))
-                .from(CARD_TRANSACTION)
-                .where(CARD_TRANSACTION.CARD_ID.eq(cardId))
+    public Money sumSuccessfulByCard(UUID cardId) {
+        var sum = DSL.sum(DSL.when(
+                        CARD_TRANSACTION.TYPE.eq(TransactionType.SPEND.name()), CARD_TRANSACTION.AMOUNT.neg())
+                .otherwise(CARD_TRANSACTION.AMOUNT));
+        return dsl.select(CARD.CURRENCY, sum)
+                .from(CARD)
+                .leftJoin(CARD_TRANSACTION)
+                .on(CARD_TRANSACTION.CARD_ID.eq(CARD.ID))
                 .and(CARD_TRANSACTION.STATUS.eq(TransactionStatus.SUCCESSFUL.name()))
-                .fetchSingle()
-                .value1();
-        return MoneyUtil.normalise(sum == null ? BigDecimal.ZERO : sum);
+                .where(CARD.ID.eq(cardId))
+                .groupBy(CARD.CURRENCY)
+                .fetchOptional(row -> new Money(
+                        row.value2() == null ? BigDecimal.ZERO : row.value2(), CurrencyCode.valueOf(row.value1())))
+                .orElseThrow(() -> new IllegalArgumentException("Card " + cardId + " not found"));
     }
 
     private static Transaction toTransaction(CardTransactionRecord row) {
@@ -79,7 +88,7 @@ public class TransactionRepository {
                 row.getId(),
                 row.getCardId(),
                 TransactionType.valueOf(row.getType()),
-                row.getAmount(),
+                new Money(row.getAmount(), CurrencyCode.valueOf(row.getCurrency())),
                 TransactionStatus.valueOf(row.getStatus()),
                 declineReason == null ? null : DeclineReason.valueOf(declineReason),
                 row.getCreatedAt().toInstant());

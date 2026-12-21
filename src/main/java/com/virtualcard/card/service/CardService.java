@@ -53,10 +53,8 @@ public class CardService {
      *     request
      */
     public Card createCard(CreateCardCommand command, String idempotencyKey) {
-        String requestHash = RequestHash.of(
-                IdempotentOperation.CREATE_CARD,
-                command.cardholderName(),
-                command.initialBalance().toPlainString());
+        String requestHash =
+                RequestHash.of(IdempotentOperation.CREATE_CARD, command.initialBalance(), command.cardholderName());
         return idempotency.execute(
                 idempotencyKey, IdempotentOperation.CREATE_CARD, requestHash, Card.class, () -> insertCard(command));
     }

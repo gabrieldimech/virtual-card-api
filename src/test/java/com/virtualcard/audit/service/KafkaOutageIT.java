@@ -1,5 +1,6 @@
 package com.virtualcard.audit.service;
 
+import static com.virtualcard.common.domain.MoneyFixtures.eur;
 import static com.virtualcard.jooq.Tables.AUDIT_LOG;
 import static com.virtualcard.jooq.Tables.OUTBOX_EVENT;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -11,7 +12,6 @@ import com.virtualcard.card.service.CreateCardCommand;
 import com.virtualcard.transaction.service.PaymentResult;
 import com.virtualcard.transaction.service.PaymentService;
 import java.io.IOException;
-import java.math.BigDecimal;
 import java.net.ServerSocket;
 import java.time.Duration;
 import java.util.List;
@@ -92,7 +92,7 @@ class KafkaOutageIT {
         // Kafka has never been up
         assertReady();
         UUID cardId = cards.createCard(
-                        new CreateCardCommand("Test Cardholder", new BigDecimal("100.00")), newKey())
+                        new CreateCardCommand("Test Cardholder", eur("100.00")), newKey())
                 .id();
         assertSpendSucceeds(cardId, "90.00");
         awaitFailures(output, 1);
@@ -123,9 +123,9 @@ class KafkaOutageIT {
     }
 
     private void assertSpendSucceeds(UUID cardId, String expectedBalance) {
-        assertThat(payments.spend(cardId, BigDecimal.TEN, newKey()))
+        assertThat(payments.spend(cardId, eur("10"), newKey()))
                 .isInstanceOfSatisfying(PaymentResult.Approved.class, approved -> assertThat(approved.newBalance())
-                        .isEqualTo(new BigDecimal(expectedBalance)));
+                        .isEqualTo(eur(expectedBalance)));
     }
 
     private void assertReady() {

@@ -1,9 +1,12 @@
 package com.virtualcard.idempotency.domain;
 
+import com.virtualcard.common.domain.CurrencyCode;
+import com.virtualcard.common.domain.Money;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.Arrays;
 import java.util.HexFormat;
 
 /** Fingerprint of a request, used to detect an idempotency key being reused for a different one. */
@@ -19,6 +22,19 @@ public final class RequestHash {
             update(digest, value);
         }
         return HexFormat.of().formatHex(digest.digest());
+    }
+
+    /**
+     * Returns the hash of the operation, the values, and then the amount. The currency is left out for EUR: every
+     * request stored before cards had a currency was in euros, and must still match when it is replayed.
+     */
+    public static String of(IdempotentOperation operation, Money amount, String... values) {
+        String[] all = Arrays.copyOf(values, values.length + (amount.isIn(CurrencyCode.EUR) ? 1 : 2));
+        all[values.length] = amount.amount().toPlainString();
+        if (!amount.isIn(CurrencyCode.EUR)) {
+            all[values.length + 1] = amount.currency().name();
+        }
+        return of(operation, all);
     }
 
     /** Prefixes each value with its length, so ("ab", "c") and ("a", "bc") hash differently. */

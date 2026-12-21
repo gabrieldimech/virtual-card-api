@@ -2,6 +2,7 @@ package com.virtualcard.transaction.api;
 
 import com.virtualcard.common.api.Problems;
 import com.virtualcard.card.domain.DeclineReason;
+import com.virtualcard.common.domain.Money;
 import com.virtualcard.transaction.service.PaymentResult;
 import com.virtualcard.transaction.service.PaymentService;
 import com.virtualcard.transaction.service.TransactionHistoryService;
@@ -59,7 +60,7 @@ class TransactionController {
             @PathVariable UUID cardId,
             @RequestHeader("Idempotency-Key") @NotBlank @Size(max = 255) String idempotencyKey,
             @Valid @RequestBody SpendRequest request) {
-        return toResponse(paymentService.spend(cardId, request.amount(), idempotencyKey));
+        return toResponse(paymentService.spend(cardId, new Money(request.amount(), request.currency()), idempotencyKey));
     }
 
     @Operation(summary = "Top up a card")
@@ -79,7 +80,7 @@ class TransactionController {
             @PathVariable UUID cardId,
             @RequestHeader("Idempotency-Key") @NotBlank @Size(max = 255) String idempotencyKey,
             @Valid @RequestBody TopUpRequest request) {
-        return toResponse(paymentService.topUp(cardId, request.amount(), idempotencyKey));
+        return toResponse(paymentService.topUp(cardId, new Money(request.amount(), request.currency()), idempotencyKey));
     }
 
     @Operation(summary = "List a card's transactions, newest first")
@@ -113,6 +114,7 @@ class TransactionController {
             case INSUFFICIENT_FUNDS -> "The card does not have enough funds";
             case CARD_NOT_ACTIVE -> "The card is not active";
             case CARD_EXPIRED -> "The card has expired";
+            case CURRENCY_MISMATCH -> "The payment is not in the card's currency";
         };
     }
 }

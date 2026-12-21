@@ -1,8 +1,11 @@
 package com.virtualcard.transaction.api;
 
+import static com.virtualcard.common.domain.MoneyFixtures.eur;
+import static com.virtualcard.common.domain.MoneyFixtures.usd;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasItem;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -11,6 +14,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.virtualcard.common.domain.Money;
 import com.virtualcard.card.domain.CardNotFoundException;
 import com.virtualcard.idempotency.domain.IdempotencyConflictException;
 import com.virtualcard.card.domain.DeclineReason;
@@ -20,7 +24,6 @@ import com.virtualcard.transaction.domain.TransactionType;
 import com.virtualcard.transaction.service.PaymentResult;
 import com.virtualcard.transaction.service.PaymentService;
 import com.virtualcard.transaction.service.TransactionHistoryService;
-import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -42,7 +45,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 class TransactionControllerTest {
 
     private static final UUID CARD_ID = UUID.randomUUID();
-    private static final BigDecimal AMOUNT = new BigDecimal("10.50");
+    private static final Money AMOUNT = eur("10.50");
 
     @Autowired
     private MockMvc mvc;
@@ -57,7 +60,7 @@ class TransactionControllerTest {
     void approvedSpendReturns201WithTransaction() throws Exception {
         Transaction transaction = transaction(TransactionType.SPEND);
         when(paymentService.spend(CARD_ID, AMOUNT, "key-1"))
-                .thenReturn(new PaymentResult.Approved(transaction, new BigDecimal("89.50")));
+                .thenReturn(new PaymentResult.Approved(transaction, eur("89.50")));
 
         mvc.perform(pay("spend", "10.50"))
                 .andExpect(status().isCreated())
@@ -65,6 +68,7 @@ class TransactionControllerTest {
                 .andExpect(jsonPath("$.transaction.cardId").value(CARD_ID.toString()))
                 .andExpect(jsonPath("$.transaction.type").value("SPEND"))
                 .andExpect(jsonPath("$.transaction.amount").value(10.50))
+                .andExpect(jsonPath("$.transaction.currency").value("EUR"))
                 .andExpect(jsonPath("$.transaction.status").value("SUCCESSFUL"))
                 .andExpect(jsonPath("$.transaction.declineReason").doesNotExist())
                 .andExpect(jsonPath("$.newBalance").value(89.50));
@@ -74,7 +78,7 @@ class TransactionControllerTest {
     void approvedTopUpReturns201WithTransaction() throws Exception {
         when(paymentService.topUp(CARD_ID, AMOUNT, "key-1"))
                 .thenReturn(new PaymentResult.Approved(
-                        transaction(TransactionType.TOP_UP), new BigDecimal("110.50")));
+                        transaction(TransactionType.TOP_UP), eur("110.50")));
 
         mvc.perform(pay("top-ups", "10.50"))
                 .andExpect(status().isCreated())
@@ -124,9 +128,47 @@ class TransactionControllerTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"spend", "top-ups"})
+    void passesTheRequestedCurrencyToTheService(String path) throws Exception {
+        PaymentResult approved = new PaymentResult.Approved(transaction(TransactionType.SPEND), eur("1"));
+        when(paymentService.spend(any(), any(), any())).thenReturn(approved);
+        when(paymentService.topUp(any(), any(), any())).thenReturn(approved);
+
+        mvc.perform(pay(path, "{\"amount\":10.5,\"currency\":\"USD\"}", "key-1"))
+                .andExpect(status().isCreated());
+
+        if (path.equals("spend")) {
+            verify(paymentService).spend(CARD_ID, usd("10.50"), "key-1");
+        } else {
+            verify(paymentService).topUp(CARD_ID, usd("10.50"), "key-1");
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"spend", "top-ups"})
+    void requiresCurrency(String path) throws Exception {
+        mvc.perform(pay(path, "{\"amount\":1}", "key-1"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors[*].field", hasItem("currency")))
+                .andExpect(jsonPath("$.errors[*].message", hasItem(containsString("must not be null"))));
+
+        verifyNoInteractions(paymentService);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"spend, JPY", "spend, eur", "top-ups, XXX"})
+    void rejectsUnsupportedCurrency(String path, String currency) throws Exception {
+        mvc.perform(pay(path, "{\"amount\":1,\"currency\":\"" + currency + "\"}", "key-1"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
+
+        verifyNoInteractions(paymentService);
+    }
+
+    @ParameterizedTest
     @CsvSource({"spend, 0.01", "spend, 100.00", "top-ups, 0.01", "top-ups, 200.00"})
     void acceptsTheSmallestAmountAndTheConfiguredMaximum(String path, String amount) throws Exception {
-        PaymentResult approved = new PaymentResult.Approved(transaction(TransactionType.SPEND), BigDecimal.ONE);
+        PaymentResult approved = new PaymentResult.Approved(transaction(TransactionType.SPEND), eur("1"));
         when(paymentService.spend(any(), any(), any())).thenReturn(approved);
         when(paymentService.topUp(any(), any(), any())).thenReturn(approved);
 
@@ -194,10 +236,14 @@ class TransactionControllerTest {
     }
 
     private static MockHttpServletRequestBuilder pay(String path, String amount) {
+        return pay(path, "{\"amount\":" + amount + ",\"currency\":\"EUR\"}", "key-1");
+    }
+
+    private static MockHttpServletRequestBuilder pay(String path, String body, String key) {
         return post("/api/v1/cards/{id}/" + path, CARD_ID)
-                .header("Idempotency-Key", "key-1")
+                .header("Idempotency-Key", key)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"amount\":" + amount + "}");
+                .content(body);
     }
 
     private static Transaction transaction(TransactionType type) {

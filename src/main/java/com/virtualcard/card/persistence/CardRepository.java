@@ -4,7 +4,8 @@ import static com.virtualcard.jooq.Tables.CARD;
 
 import com.virtualcard.card.domain.Card;
 import com.virtualcard.card.domain.CardStatus;
-import com.virtualcard.common.domain.MoneyUtil;
+import com.virtualcard.common.domain.CurrencyCode;
+import com.virtualcard.common.domain.Money;
 import com.virtualcard.jooq.tables.records.CardRecord;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -31,7 +32,8 @@ public class CardRepository {
         dsl.insertInto(CARD)
                 .set(CARD.ID, card.id())
                 .set(CARD.CARDHOLDER_NAME, card.cardholderName())
-                .set(CARD.BALANCE, card.balance())
+                .set(CARD.BALANCE, card.balance().amount())
+                .set(CARD.CURRENCY, card.currency().name())
                 .set(CARD.STATUS, card.status().name())
                 .set(CARD.CREATED_AT, card.createdAt().atOffset(ZoneOffset.UTC))
                 .set(CARD.UPDATED_AT, card.updatedAt().atOffset(ZoneOffset.UTC))
@@ -44,39 +46,42 @@ public class CardRepository {
     }
 
     /**
-     * Takes the amount from the card if it is ACTIVE, not expired and has enough funds. The check and the change are one
-     * statement, so concurrent debits cannot overdraw the card.
+     * Takes the amount from the card if it is ACTIVE, not expired, in the same currency and has enough funds. The
+     * check and the change are one statement, so concurrent debits cannot overdraw the card.
      *
-     * @return the new balance, or empty if the card is missing, not ACTIVE, expired or short of funds
+     * @return the new balance, or empty if the card is missing, not ACTIVE, expired, in another currency or short of
+     *     funds
      */
-    public Optional<BigDecimal> debitIfAllowed(UUID id, BigDecimal amount, Instant now) {
-        BigDecimal debit = MoneyUtil.requirePositive(amount);
+    public Optional<Money> debitIfAllowed(UUID id, Money amount, Instant now) {
+        BigDecimal debit = amount.requirePositive().amount();
         return dsl.update(CARD)
                 .set(CARD.BALANCE, CARD.BALANCE.minus(debit))
                 .set(CARD.UPDATED_AT, DSL.currentOffsetDateTime())
                 .where(CARD.ID.eq(id))
                 .and(isUsable(now))
+                .and(CARD.CURRENCY.eq(amount.currency().name()))
                 .and(CARD.BALANCE.ge(debit))
-                .returning(CARD.BALANCE)
+                .returning(CARD.BALANCE, CARD.CURRENCY)
                 .fetchOptional()
-                .map(CardRecord::getBalance);
+                .map(CardRepository::balanceOf);
     }
 
     /**
-     * Adds the amount to the card if it is ACTIVE and not expired.
+     * Adds the amount to the card if it is ACTIVE, not expired and in the same currency.
      *
-     * @return the new balance, or empty if the card is missing, not ACTIVE or expired
+     * @return the new balance, or empty if the card is missing, not ACTIVE, expired or in another currency
      */
-    public Optional<BigDecimal> creditIfAllowed(UUID id, BigDecimal amount, Instant now) {
-        BigDecimal credit = MoneyUtil.requirePositive(amount);
+    public Optional<Money> creditIfAllowed(UUID id, Money amount, Instant now) {
+        BigDecimal credit = amount.requirePositive().amount();
         return dsl.update(CARD)
                 .set(CARD.BALANCE, CARD.BALANCE.plus(credit))
                 .set(CARD.UPDATED_AT, DSL.currentOffsetDateTime())
                 .where(CARD.ID.eq(id))
                 .and(isUsable(now))
-                .returning(CARD.BALANCE)
+                .and(CARD.CURRENCY.eq(amount.currency().name()))
+                .returning(CARD.BALANCE, CARD.CURRENCY)
                 .fetchOptional()
-                .map(CardRecord::getBalance);
+                .map(CardRepository::balanceOf);
     }
 
     /**
@@ -132,11 +137,15 @@ public class CardRepository {
         return CARD.STATUS.eq(CardStatus.ACTIVE.name()).and(CARD.EXPIRES_AT.gt(now.atOffset(ZoneOffset.UTC)));
     }
 
+    private static Money balanceOf(CardRecord row) {
+        return new Money(row.getBalance(), CurrencyCode.valueOf(row.getCurrency()));
+    }
+
     private static Card toCard(CardRecord row) {
         return new Card(
                 row.getId(),
                 row.getCardholderName(),
-                row.getBalance(),
+                balanceOf(row),
                 CardStatus.valueOf(row.getStatus()),
                 row.getCreatedAt().toInstant(),
                 row.getUpdatedAt().toInstant(),

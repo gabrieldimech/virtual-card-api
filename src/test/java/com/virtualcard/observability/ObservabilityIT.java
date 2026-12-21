@@ -118,12 +118,12 @@ class ObservabilityIT {
                 message -> assertThat(message).startsWith("Card created: cardId=" + cardId),
                 message -> assertThat(message)
                         .startsWith("Payment recorded: cardId=" + cardId)
-                        .endsWith("type=SPEND amount=10.00 status=SUCCESSFUL reason=NONE"),
+                        .endsWith("type=SPEND amount=10.00 currency=EUR status=SUCCESSFUL reason=NONE"),
                 message -> assertThat(message).startsWith("Idempotent replay: operation=SPEND"),
                 message -> assertThat(message).startsWith("Idempotency key conflict: operation=SPEND"),
                 message -> assertThat(message)
                         .startsWith("Payment recorded: cardId=" + cardId)
-                        .endsWith("type=SPEND amount=1000.00 status=DECLINED reason=INSUFFICIENT_FUNDS"),
+                        .endsWith("type=SPEND amount=1000.00 currency=EUR status=DECLINED reason=INSUFFICIENT_FUNDS"),
                 message -> assertThat(message)
                         .isEqualTo("Status change refused: cardId=" + cardId + " from=CLOSED to=ACTIVE"));
         assertThat(output.getAll()).doesNotContain(name);
@@ -157,7 +157,7 @@ class ObservabilityIT {
     }
 
     private ResponseEntity<JsonNode> spend(String card, String key, int amount) {
-        return post(card + "/spend", key, Map.of("amount", amount));
+        return post(card + "/spend", key, Map.of("amount", amount, "currency", "EUR"));
     }
 
     private ResponseEntity<JsonNode> setStatus(String card, String status) {

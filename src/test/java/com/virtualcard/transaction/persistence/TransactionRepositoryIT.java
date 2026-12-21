@@ -1,5 +1,7 @@
 package com.virtualcard.transaction.persistence;
 
+import static com.virtualcard.common.domain.MoneyFixtures.eur;
+import static com.virtualcard.common.domain.MoneyFixtures.usd;
 import static com.virtualcard.transaction.domain.TransactionStatus.DECLINED;
 import static com.virtualcard.transaction.domain.TransactionStatus.PENDING;
 import static com.virtualcard.transaction.domain.TransactionStatus.SUCCESSFUL;
@@ -18,7 +20,6 @@ import com.virtualcard.card.domain.DeclineReason;
 import com.virtualcard.transaction.domain.Transaction;
 import com.virtualcard.transaction.domain.TransactionStatus;
 import com.virtualcard.transaction.domain.TransactionType;
-import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -61,7 +62,7 @@ class TransactionRepositoryIT {
     @EnumSource(DeclineReason.class)
     void insertsAndFindsDeclinedTransactionWithReason(DeclineReason reason) {
         Transaction declined = new Transaction(
-                UUID.randomUUID(), cardId, SPEND, new BigDecimal("12.34"), DECLINED, reason, START);
+                UUID.randomUUID(), cardId, SPEND, eur("12.34"), DECLINED, reason, START);
 
         transactions.insert(declined);
 
@@ -120,7 +121,7 @@ class TransactionRepositoryIT {
         insert(cardId, TOP_UP, "50.50", SUCCESSFUL, START);
         insert(cardId, SPEND, "30.25", SUCCESSFUL, START);
 
-        assertThat(transactions.sumSuccessfulByCard(cardId)).isEqualTo(new BigDecimal("120.25"));
+        assertThat(transactions.sumSuccessfulByCard(cardId)).isEqualTo(eur("120.25"));
     }
 
     @Test
@@ -130,19 +131,47 @@ class TransactionRepositoryIT {
         insert(cardId, TOP_UP, "7.00", PENDING, START);
         insert(insertCard(), TOP_UP, "9.00", SUCCESSFUL, START);
 
-        assertThat(transactions.sumSuccessfulByCard(cardId)).isEqualTo(new BigDecimal("100.00"));
+        assertThat(transactions.sumSuccessfulByCard(cardId)).isEqualTo(eur("100.00"));
     }
 
     @Test
     void sumIsZeroWithoutTransactions() {
-        assertThat(transactions.sumSuccessfulByCard(cardId)).isEqualTo(new BigDecimal("0.00"));
+        assertThat(transactions.sumSuccessfulByCard(cardId)).isEqualTo(eur("0.00"));
+    }
+
+    @Test
+    void sumIsInTheCardsCurrency() {
+        UUID dollarCard = UUID.randomUUID();
+        cards.insert(new Card(dollarCard, "Test Cardholder", usd("0.00"), CardStatus.ACTIVE, START, START,
+                Instant.parse("2029-01-01T10:00:00Z")));
+
+        assertThat(transactions.sumSuccessfulByCard(dollarCard)).isEqualTo(usd("0.00"));
+
+        transactions.insert(new Transaction(
+                UUID.randomUUID(), dollarCard, TOP_UP, usd("12.50"), SUCCESSFUL, null, START));
+        assertThat(transactions.sumSuccessfulByCard(dollarCard)).isEqualTo(usd("12.50"));
+    }
+
+    @Test
+    void sumOfUnknownCardIsRejected() {
+        assertThatIllegalArgumentException().isThrownBy(() -> transactions.sumSuccessfulByCard(UUID.randomUUID()));
+    }
+
+    @Test
+    void declinedRowKeepsTheRequestedCurrency() {
+        Transaction declined = new Transaction(
+                UUID.randomUUID(), cardId, SPEND, usd("5.00"), DECLINED, DeclineReason.CURRENCY_MISMATCH, START);
+        transactions.insert(declined);
+
+        assertThat(transactions.findByCardId(cardId, 0, 10)).containsExactly(declined);
+        assertThat(transactions.sumSuccessfulByCard(cardId)).isEqualTo(eur("0.00"));
     }
 
     private UUID insertCard() {
         UUID id = UUID.randomUUID();
         Instant expires = Instant.parse("2029-01-01T10:00:00Z");
         cards.insert(new Card(
-                id, "Test Cardholder", new BigDecimal("100.00"), CardStatus.ACTIVE, START, START, expires));
+                id, "Test Cardholder", eur("100.00"), CardStatus.ACTIVE, START, START, expires));
         return id;
     }
 
@@ -150,7 +179,7 @@ class TransactionRepositoryIT {
             UUID card, TransactionType type, String amount, TransactionStatus status, Instant createdAt) {
         DeclineReason reason = status == DECLINED ? DeclineReason.INSUFFICIENT_FUNDS : null;
         Transaction transaction =
-                new Transaction(UUID.randomUUID(), card, type, new BigDecimal(amount), status, reason, createdAt);
+                new Transaction(UUID.randomUUID(), card, type, eur(amount), status, reason, createdAt);
         transactions.insert(transaction);
         return transaction;
     }

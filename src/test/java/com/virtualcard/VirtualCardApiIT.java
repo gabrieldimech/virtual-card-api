@@ -44,29 +44,34 @@ class VirtualCardApiIT {
 
         // Spend
         String spendKey = newKey();
-        ResponseEntity<JsonNode> spend = post(card + "/spend", spendKey, Map.of("amount", 30.25));
+        ResponseEntity<JsonNode> spend = post(card + "/spend", spendKey, Map.of("amount", 30.25, "currency", "EUR"));
         assertThat(spend.getStatusCode().value()).isEqualTo(201);
         assertThat(spend.getBody().get("newBalance").decimalValue()).isEqualByComparingTo("69.75");
 
         // Top up
-        ResponseEntity<JsonNode> topUp = post(card + "/top-ups", newKey(), Map.of("amount", 10));
+        ResponseEntity<JsonNode> topUp = post(card + "/top-ups", newKey(), Map.of("amount", 10, "currency", "EUR"));
         assertThat(topUp.getStatusCode().value()).isEqualTo(201);
         assertBalance(card, "79.75");
 
         // Decline
         String declineKey = newKey();
-        ResponseEntity<JsonNode> declined = post(card + "/spend", declineKey, Map.of("amount", 79.76));
+        ResponseEntity<JsonNode> declined = post(card + "/spend", declineKey, Map.of("amount", 79.76, "currency", "EUR"));
         assertDeclined(declined, "INSUFFICIENT_FUNDS");
         assertBalance(card, "79.75");
 
+        // A payment in another currency is declined too: there are no exchange rates
+        assertThat(created.getBody().get("currency").asString()).isEqualTo("EUR");
+        assertDeclined(post(card + "/spend", newKey(), Map.of("amount", 1, "currency", "USD")), "CURRENCY_MISMATCH");
+        assertBalance(card, "79.75");
+
         // Replay: same responses, nothing charged
-        ResponseEntity<JsonNode> spendReplay = post(card + "/spend", spendKey, Map.of("amount", 30.25));
+        ResponseEntity<JsonNode> spendReplay = post(card + "/spend", spendKey, Map.of("amount", 30.25, "currency", "EUR"));
         assertThat(spendReplay.getStatusCode().value()).isEqualTo(201);
         assertThat(spendReplay.getBody()).isEqualTo(spend.getBody());
-        ResponseEntity<JsonNode> declineReplay = post(card + "/spend", declineKey, Map.of("amount", 79.76));
+        ResponseEntity<JsonNode> declineReplay = post(card + "/spend", declineKey, Map.of("amount", 79.76, "currency", "EUR"));
         assertThat(declineReplay.getStatusCode().value()).isEqualTo(422);
         assertThat(declineReplay.getBody()).isEqualTo(declined.getBody());
-        assertThat(post(card + "/spend", spendKey, Map.of("amount", 1))
+        assertThat(post(card + "/spend", spendKey, Map.of("amount", 1, "currency", "EUR"))
                         .getStatusCode()
                         .value())
                 .isEqualTo(409);
@@ -74,12 +79,12 @@ class VirtualCardApiIT {
 
         // Block, then spend and top-up are declined
         assertStatusChange(card, "BLOCKED", 200);
-        assertDeclined(post(card + "/spend", newKey(), Map.of("amount", 1)), "CARD_NOT_ACTIVE");
-        assertDeclined(post(card + "/top-ups", newKey(), Map.of("amount", 1)), "CARD_NOT_ACTIVE");
+        assertDeclined(post(card + "/spend", newKey(), Map.of("amount", 1, "currency", "EUR")), "CARD_NOT_ACTIVE");
+        assertDeclined(post(card + "/top-ups", newKey(), Map.of("amount", 1, "currency", "EUR")), "CARD_NOT_ACTIVE");
 
         // Unblock, then spending works again
         assertStatusChange(card, "ACTIVE", 200);
-        assertThat(post(card + "/spend", newKey(), Map.of("amount", 9.75))
+        assertThat(post(card + "/spend", newKey(), Map.of("amount", 9.75, "currency", "EUR"))
                         .getStatusCode()
                         .value())
                 .isEqualTo(201);
@@ -100,11 +105,12 @@ class VirtualCardApiIT {
                         "TOP_UP DECLINED",
                         "SPEND DECLINED",
                         "SPEND DECLINED",
+                        "SPEND DECLINED",
                         "TOP_UP SUCCESSFUL",
                         "SPEND SUCCESSFUL",
                         "INITIAL_LOAD SUCCESSFUL");
-        assertThat(get(card + "/transactions?page=3&size=2").getBody().get("items").size())
-                .isEqualTo(1);
+        assertThat(get(card + "/transactions?page=1&size=5").getBody().get("items").size())
+                .isEqualTo(3);
     }
 
     @Test
@@ -113,11 +119,11 @@ class VirtualCardApiIT {
 
         assertThat(get(card).getStatusCode().value()).isEqualTo(404);
         assertThat(get(card + "/transactions").getStatusCode().value()).isEqualTo(404);
-        assertThat(post(card + "/spend", newKey(), Map.of("amount", 1))
+        assertThat(post(card + "/spend", newKey(), Map.of("amount", 1, "currency", "EUR"))
                         .getStatusCode()
                         .value())
                 .isEqualTo(404);
-        assertThat(post(card + "/top-ups", newKey(), Map.of("amount", 1))
+        assertThat(post(card + "/top-ups", newKey(), Map.of("amount", 1, "currency", "EUR"))
                         .getStatusCode()
                         .value())
                 .isEqualTo(404);

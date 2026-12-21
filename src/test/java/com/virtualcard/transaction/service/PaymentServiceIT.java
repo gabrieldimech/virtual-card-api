@@ -1,9 +1,13 @@
 package com.virtualcard.transaction.service;
 
+import static com.virtualcard.common.domain.MoneyFixtures.eur;
+import static com.virtualcard.common.domain.MoneyFixtures.usd;
 import static com.virtualcard.jooq.Tables.CARD;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
+import static org.assertj.core.api.Assertions.tuple;
 
+import com.virtualcard.common.domain.Money;
 import com.virtualcard.PostgresTestConfiguration;
 import com.virtualcard.card.domain.Card;
 import com.virtualcard.card.domain.CardNotFoundException;
@@ -76,11 +80,11 @@ class PaymentServiceIT {
     void spendAndTopUpChangeBalanceAndLedger() {
         UUID cardId = createCard("100.00");
 
-        Approved spend = (Approved) payments.spend(cardId, new BigDecimal("30.25"), newKey());
-        Approved topUp = (Approved) payments.topUp(cardId, new BigDecimal("10.00"), newKey());
+        Approved spend = (Approved) payments.spend(cardId, eur("30.25"), newKey());
+        Approved topUp = (Approved) payments.topUp(cardId, eur("10.00"), newKey());
 
-        assertThat(spend.newBalance()).isEqualTo(new BigDecimal("69.75"));
-        assertThat(topUp.newBalance()).isEqualTo(new BigDecimal("79.75"));
+        assertThat(spend.newBalance()).isEqualTo(eur("69.75"));
+        assertThat(topUp.newBalance()).isEqualTo(eur("79.75"));
         assertThat(balance(cardId)).isEqualTo(new BigDecimal("79.75"));
         assertThat(ledger(cardId)).contains(spend.transaction(), topUp.transaction());
         assertReconciled(cardId);
@@ -92,10 +96,10 @@ class PaymentServiceIT {
         UUID cardId = UUID.randomUUID();
         Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS);
         Instant expires = now.plus(1, ChronoUnit.DAYS);
-        cards.insert(new Card(cardId, "Test Cardholder", new BigDecimal("100.00"), status, now, now, expires));
+        cards.insert(new Card(cardId, "Test Cardholder", eur("100.00"), status, now, now, expires));
 
-        Declined spend = (Declined) payments.spend(cardId, BigDecimal.ONE, newKey());
-        Declined topUp = (Declined) payments.topUp(cardId, BigDecimal.ONE, newKey());
+        Declined spend = (Declined) payments.spend(cardId, eur("1"), newKey());
+        Declined topUp = (Declined) payments.topUp(cardId, eur("1"), newKey());
 
         assertThat(spend.reason()).isEqualTo(DeclineReason.CARD_NOT_ACTIVE);
         assertThat(topUp.reason()).isEqualTo(DeclineReason.CARD_NOT_ACTIVE);
@@ -110,7 +114,7 @@ class PaymentServiceIT {
         UUID unknown = UUID.randomUUID();
 
         assertThatExceptionOfType(CardNotFoundException.class)
-                .isThrownBy(() -> payments.spend(unknown, BigDecimal.ONE, key));
+                .isThrownBy(() -> payments.spend(unknown, eur("1"), key));
 
         assertThat(idempotency.find(key, IdempotentOperation.SPEND)).isEmpty();
     }
@@ -122,7 +126,7 @@ class PaymentServiceIT {
         String tooLong = "k".repeat(256);
 
         assertThatExceptionOfType(DataIntegrityViolationException.class)
-                .isThrownBy(() -> payments.spend(cardId, BigDecimal.TEN, tooLong));
+                .isThrownBy(() -> payments.spend(cardId, eur("10"), tooLong));
 
         assertThat(balance(cardId)).isEqualTo(new BigDecimal("100.00"));
         assertThat(ledger(cardId)).hasSize(1);
@@ -136,11 +140,11 @@ class PaymentServiceIT {
         UUID cardId = createCard("500.00");
 
         List<PaymentResult> results = runConcurrently(
-                Collections.nCopies(100, () -> payments.spend(cardId, BigDecimal.TEN, newKey())));
+                Collections.nCopies(100, () -> payments.spend(cardId, eur("10"), newKey())));
 
         // Each approval saw a different balance: 490, 480, ... 0
-        List<BigDecimal> expectedBalances = IntStream.range(0, 50)
-                .mapToObj(i -> BigDecimal.valueOf(i * 10L).setScale(2))
+        List<Money> expectedBalances = IntStream.range(0, 50)
+                .mapToObj(i -> eur(String.valueOf(i * 10)))
                 .toList();
         assertThat(approved(results))
                 .extracting(Approved::newBalance)
@@ -161,11 +165,13 @@ class PaymentServiceIT {
         BigDecimal initial = new BigDecimal("20.00");
         BigDecimal spend = new BigDecimal("3.00");
         BigDecimal topUp = new BigDecimal("2.00");
+        Money spendAmount = eur("3.00");
+        Money topUpAmount = eur("2.00");
         UUID cardId = createCard("20.00");
         List<Callable<PaymentResult>> calls = new ArrayList<>();
         for (int i = 0; i < 50; i++) {
-            calls.add(() -> payments.spend(cardId, spend, newKey()));
-            calls.add(() -> payments.topUp(cardId, topUp, newKey()));
+            calls.add(() -> payments.spend(cardId, spendAmount, newKey()));
+            calls.add(() -> payments.topUp(cardId, topUpAmount, newKey()));
         }
 
         List<PaymentResult> results = runConcurrently(calls);
@@ -176,7 +182,7 @@ class PaymentServiceIT {
                 .count();
         long successfulSpends = approved.size() - topUps;
         assertThat(topUps).isEqualTo(50);
-        assertThat(approved).allSatisfy(result -> assertThat(result.newBalance()).isNotNegative());
+        assertThat(approved).allSatisfy(result -> assertThat(result.newBalance().isNegative()).isFalse());
         assertThat(balance(cardId))
                 .isEqualTo(initial.add(topUp.multiply(BigDecimal.valueOf(topUps)))
                         .subtract(spend.multiply(BigDecimal.valueOf(successfulSpends))));
@@ -191,7 +197,7 @@ class PaymentServiceIT {
         UUID cardId = createCard("100.00");
 
         List<PaymentResult> results =
-                runConcurrently(Collections.nCopies(20, () -> payments.spend(cardId, BigDecimal.TEN, key)));
+                runConcurrently(Collections.nCopies(20, () -> payments.spend(cardId, eur("10"), key)));
 
         assertThat(results).hasSize(20).containsOnly(results.getFirst());
         assertThat(approved(results)).hasSize(20);
@@ -203,22 +209,68 @@ class PaymentServiceIT {
     @Test
     void sameKeyWithDifferentBodyConflicts() {
         UUID cardId = createCard("100.00");
-        payments.spend(cardId, BigDecimal.TEN, key);
+        payments.spend(cardId, eur("10"), key);
 
         assertThatExceptionOfType(IdempotencyConflictException.class)
-                .isThrownBy(() -> payments.spend(cardId, BigDecimal.ONE, key));
+                .isThrownBy(() -> payments.spend(cardId, eur("1"), key));
 
         assertThat(balance(cardId)).isEqualTo(new BigDecimal("90.00"));
+    }
+
+    @Test
+    void sameKeyWithDifferentCurrencyConflicts() {
+        UUID cardId = createCard("100.00");
+        payments.spend(cardId, eur("10"), key);
+
+        assertThatExceptionOfType(IdempotencyConflictException.class)
+                .isThrownBy(() -> payments.spend(cardId, usd("10"), key));
+    }
+
+    @Test
+    void paymentInAnotherCurrencyIsDeclinedAndRecorded() {
+        UUID cardId = createCard("100.00");
+
+        Declined spend = (Declined) payments.spend(cardId, usd("1.00"), newKey());
+        Declined topUp = (Declined) payments.topUp(cardId, usd("1.00"), newKey());
+
+        assertThat(spend.reason()).isEqualTo(DeclineReason.CURRENCY_MISMATCH);
+        assertThat(topUp.reason()).isEqualTo(DeclineReason.CURRENCY_MISMATCH);
+        assertThat(balance(cardId)).isEqualTo(new BigDecimal("100.00"));
+        assertThat(ledger(cardId))
+                .filteredOn(row -> row.status() == TransactionStatus.DECLINED)
+                .extracting(Transaction::id, Transaction::amount, Transaction::declineReason)
+                .containsExactlyInAnyOrder(
+                        tuple(spend.transactionId(), usd("1.00"), DeclineReason.CURRENCY_MISMATCH),
+                        tuple(topUp.transactionId(), usd("1.00"), DeclineReason.CURRENCY_MISMATCH));
+        assertReconciled(cardId);
+    }
+
+    @Test
+    void dollarCardSpendsAndTopsUpInDollars() {
+        UUID cardId = cardService
+                .createCard(new CreateCardCommand("Test Cardholder", usd("50.00")), newKey())
+                .id();
+
+        Approved spend = (Approved) payments.spend(cardId, usd("20.00"), newKey());
+        Approved topUp = (Approved) payments.topUp(cardId, usd("5.00"), newKey());
+
+        assertThat(spend.newBalance()).isEqualTo(usd("30.00"));
+        assertThat(topUp.newBalance()).isEqualTo(usd("35.00"));
+        assertThat(cardService.getCard(cardId).balance()).isEqualTo(usd("35.00"));
+        assertThat(reconciler.reconcile(cardId).ledgerBalance()).isEqualTo(usd("35.00"));
+        assertThat(payments.spend(cardId, eur("1.00"), newKey()))
+                .isInstanceOfSatisfying(
+                        Declined.class, declined -> assertThat(declined.reason()).isEqualTo(DeclineReason.CURRENCY_MISMATCH));
     }
 
     @Test
     void sameKeyOnDifferentCardConflicts() {
         UUID first = createCard("100.00");
         UUID second = createCard("100.00");
-        payments.spend(first, BigDecimal.TEN, key);
+        payments.spend(first, eur("10"), key);
 
         assertThatExceptionOfType(IdempotencyConflictException.class)
-                .isThrownBy(() -> payments.spend(second, BigDecimal.TEN, key));
+                .isThrownBy(() -> payments.spend(second, eur("10"), key));
 
         assertThat(balance(second)).isEqualTo(new BigDecimal("100.00"));
         assertThat(ledger(second)).hasSize(1);
@@ -228,7 +280,7 @@ class PaymentServiceIT {
     void declineSurvivesCommitAndReplaysAsTheSame422() {
         UUID cardId = createCard("5.00");
 
-        Declined declined = (Declined) payments.spend(cardId, BigDecimal.TEN, key);
+        Declined declined = (Declined) payments.spend(cardId, eur("10"), key);
 
         assertThat(declined.reason()).isEqualTo(DeclineReason.INSUFFICIENT_FUNDS);
         assertThat(spends(cardId, TransactionStatus.DECLINED))
@@ -243,8 +295,8 @@ class PaymentServiceIT {
         assertThat(stored.resourceId()).isEqualTo(declined.transactionId());
 
         // The replay must not be approved just because the card has funds now
-        payments.topUp(cardId, new BigDecimal("100.00"), newKey());
-        assertThat(payments.spend(cardId, BigDecimal.TEN, key)).isEqualTo(declined);
+        payments.topUp(cardId, eur("100.00"), newKey());
+        assertThat(payments.spend(cardId, eur("10"), key)).isEqualTo(declined);
 
         assertThat(idempotency.find(key, IdempotentOperation.SPEND)).contains(stored);
         assertThat(spends(cardId, TransactionStatus.DECLINED)).hasSize(1);
@@ -265,8 +317,8 @@ class PaymentServiceIT {
         Reconciliation reconciliation = reconciler.reconcile(cardId);
 
         assertThat(reconciliation.isBalanced()).isFalse();
-        assertThat(reconciliation.cardBalance()).isEqualTo(new BigDecimal("99.00"));
-        assertThat(reconciliation.ledgerBalance()).isEqualTo(new BigDecimal("100.00"));
+        assertThat(reconciliation.cardBalance()).isEqualTo(eur("99.00"));
+        assertThat(reconciliation.ledgerBalance()).isEqualTo(eur("100.00"));
     }
 
     @Test
@@ -305,12 +357,12 @@ class PaymentServiceIT {
 
     private UUID createCard(String balance) {
         return cardService
-                .createCard(new CreateCardCommand("Test Cardholder", new BigDecimal(balance)), newKey())
+                .createCard(new CreateCardCommand("Test Cardholder", eur(balance)), newKey())
                 .id();
     }
 
     private BigDecimal balance(UUID cardId) {
-        return cardService.getCard(cardId).balance();
+        return cardService.getCard(cardId).balance().amount();
     }
 
     private List<Transaction> ledger(UUID cardId) {

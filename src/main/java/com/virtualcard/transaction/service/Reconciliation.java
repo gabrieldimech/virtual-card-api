@@ -1,12 +1,12 @@
 package com.virtualcard.transaction.service;
 
-import java.math.BigDecimal;
+import com.virtualcard.common.domain.Money;
 import java.util.UUID;
 
 /** A card's stored balance next to the balance its ledger implies. */
-public record Reconciliation(UUID cardId, BigDecimal cardBalance, BigDecimal ledgerBalance) {
+public record Reconciliation(UUID cardId, Money cardBalance, Money ledgerBalance) {
 
     public boolean isBalanced() {
-        return cardBalance.compareTo(ledgerBalance) == 0;
+        return cardBalance.equals(ledgerBalance);
     }
 }

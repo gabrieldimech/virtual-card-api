@@ -1,5 +1,6 @@
 package com.virtualcard.audit.service;
 
+import static com.virtualcard.common.domain.MoneyFixtures.eur;
 import static com.virtualcard.jooq.Tables.OUTBOX_EVENT;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
@@ -9,7 +10,6 @@ import com.virtualcard.card.service.CardService;
 import com.virtualcard.card.service.CreateCardCommand;
 import com.virtualcard.jooq.tables.records.OutboxEventRecord;
 import com.virtualcard.transaction.service.PaymentService;
-import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
@@ -62,10 +62,10 @@ class OutboxPublisherIT {
     @Test
     void eventsReachTheTopicInOrderKeyedByCardAndAreMarkedPublished() {
         UUID cardId = cards.createCard(
-                        new CreateCardCommand("Test Cardholder", new BigDecimal("100.00")), newKey())
+                        new CreateCardCommand("Test Cardholder", eur("100.00")), newKey())
                 .id();
-        payments.spend(cardId, new BigDecimal("30.50"), newKey());
-        payments.spend(cardId, new BigDecimal("1000.00"), newKey());
+        payments.spend(cardId, eur("30.50"), newKey());
+        payments.spend(cardId, eur("1000.00"), newKey());
 
         await().atMost(Duration.ofSeconds(30))
                 .untilAsserted(() -> assertThat(outboxOf(cardId))

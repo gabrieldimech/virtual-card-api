@@ -1,5 +1,6 @@
 package com.virtualcard.transaction.service;
 
+import static com.virtualcard.common.domain.MoneyFixtures.eur;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -9,7 +10,6 @@ import com.virtualcard.transaction.domain.Transaction;
 import com.virtualcard.transaction.domain.TransactionStatus;
 import com.virtualcard.transaction.domain.TransactionType;
 import com.virtualcard.transaction.persistence.TransactionRepository;
-import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -30,7 +30,7 @@ class InitialLoadRecorderTest {
     void recordsTheInitialBalanceAsASuccessfulLoad() {
         UUID cardId = UUID.randomUUID();
 
-        new InitialLoadRecorder(transactions).on(new CardCreatedEvent(cardId, new BigDecimal("100.00"), CREATED));
+        new InitialLoadRecorder(transactions).on(new CardCreatedEvent(cardId, eur("100.00"), CREATED));
 
         ArgumentCaptor<Transaction> load = ArgumentCaptor.forClass(Transaction.class);
         verify(transactions).insert(load.capture());
@@ -39,7 +39,7 @@ class InitialLoadRecorderTest {
                         load.getValue().id(),
                         cardId,
                         TransactionType.INITIAL_LOAD,
-                        new BigDecimal("100.00"),
+                        eur("100.00"),
                         TransactionStatus.SUCCESSFUL,
                         null,
                         CREATED));
@@ -47,7 +47,7 @@ class InitialLoadRecorderTest {
 
     @Test
     void writesNoLedgerRowForAZeroBalance() {
-        new InitialLoadRecorder(transactions).on(new CardCreatedEvent(UUID.randomUUID(), BigDecimal.ZERO, CREATED));
+        new InitialLoadRecorder(transactions).on(new CardCreatedEvent(UUID.randomUUID(), eur("0"), CREATED));
 
         verifyNoInteractions(transactions);
     }

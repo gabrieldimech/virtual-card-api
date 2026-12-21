@@ -28,7 +28,7 @@ One class or method:
 
 | Layer | What it checks | Uses | Classes |
 |---|---|---|---|
-| Unit | Business rules, and service logic with mocked repositories | JUnit, Mockito | `CardTest`, `TransactionTest`, `MoneyUtilTest`, `RequestHashTest`, `CardServiceTest`, `PaymentServiceTest`, `InitialLoadRecorderTest`, `TransactionHistoryServiceTest`, `IdempotencyServiceTest`, `OutboxPublisherTest`, `ActivityListenerTest`, `RequestIdFilterTest` |
+| Unit | Business rules, and service logic with mocked repositories | JUnit, Mockito | `CardTest`, `TransactionTest`, `MoneyTest`, `MoneyUtilTest`, `RequestHashTest`, `CardServiceTest`, `PaymentServiceTest`, `InitialLoadRecorderTest`, `TransactionHistoryServiceTest`, `IdempotencyServiceTest`, `StoredMoneyModuleTest`, `OutboxPublisherTest`, `ActivityListenerTest`, `RequestIdFilterTest` |
 | Web slice | Validation, status codes, error format, rate limiting | `@WebMvcTest`, MockMvc, mocked services | `CardControllerTest`, `TransactionControllerTest`, `RateLimitFilterTest` |
 | Persistence slice | Each query against the real schema. Every test rolls back | `@JooqTest`, PostgreSQL container | `CardRepositoryIT`, `TransactionRepositoryIT`, `IdempotencyRepositoryIT` |
 | Integration | Real commits, rollbacks and database constraints | `@SpringBootTest`, PostgreSQL container | `ContextLoadsIT`, `SchemaIT`, `CardServiceIT`, `TransactionHistoryServiceIT`, `PaymentServiceIT`, `CardExpiryIT`, `OutboxIT`, `OutboxRepositoryIT` |
@@ -77,6 +77,20 @@ Two techniques are used across these layers:
 | Over HTTP: block, payments declined, unblock, payment accepted | `VirtualCardApiIT.cardLifecycle` |
 | Only allowed status changes work, and closed is final | `CardTest.StatusChange.allowsTransition`, `CardTest.StatusChange.forbidsLeavingClosed`, `CardRepositoryIT.closedCardCannotBeReopened` |
 | An expired card is declined from the exact moment it expires | `CardExpiryIT.cardWorksUntilItExpiresAndIsDeclinedBeforeTheJobHasRun` |
+
+### A card holds one currency, and payments in another are declined
+
+| Proof | Test |
+|---|---|
+| Amounts in different currencies are never added, subtracted or compared | `MoneyTest.refusesToMixCurrencies` |
+| A spend or top-up in another currency is declined and kept in the ledger, and the balance is unchanged | `CardTest.Debit.declinesPaymentInAnotherCurrency`, `CardTest.Credit.declinesTopUpInAnotherCurrency`, `PaymentServiceIT.paymentInAnotherCurrencyIsDeclinedAndRecorded` |
+| The conditional update changes nothing for another currency | `CardRepositoryIT.debitAndCreditAreEmptyAndChangeNothingForAnotherCurrency` |
+| A card in USD spends, tops up and reconciles in USD | `PaymentServiceIT.dollarCardSpendsAndTopsUpInDollars`, `TransactionRepositoryIT.sumIsInTheCardsCurrency` |
+| The database refuses unsupported currencies, and a successful ledger row in another currency than its card's | `SchemaIT.currencyIsRequiredAndLimitedToTheSupportedCodes`, `SchemaIT.rejectsSuccessfulTransactionInAnotherCurrencyThanTheCard` |
+| Unsupported or missing currencies are a 400; a new card without one is in EUR | `TransactionControllerTest.rejectsUnsupportedCurrency`, `TransactionControllerTest.requiresCurrency`, `CardControllerTest.createRejectsUnsupportedCurrency`, `CardControllerTest.createReturns201WithLocation` |
+| The same key with another currency is a conflict | `PaymentServiceIT.sameKeyWithDifferentCurrencyConflicts` |
+| Requests stored before currencies existed still replay | `RequestHashTest.euroAmountHashesAsBeforeCurrenciesExistedAndOtherCurrenciesDiffer`, `StoredMoneyModuleTest.readsABareNumberStoredBeforeCurrenciesAsEuros`, `CardServiceIT.replayStillWorksForACardStoredBeforeCardsHadAnExpiryDate` |
+| Over HTTP: a payment in USD on a EUR card is declined | `VirtualCardApiIT.cardLifecycle` |
 
 ### Correct behaviour with many simultaneous users
 

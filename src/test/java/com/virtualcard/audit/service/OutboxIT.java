@@ -1,5 +1,6 @@
 package com.virtualcard.audit.service;
 
+import static com.virtualcard.common.domain.MoneyFixtures.eur;
 import static com.virtualcard.jooq.Tables.OUTBOX_EVENT;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
@@ -18,7 +19,6 @@ import com.virtualcard.transaction.service.PaymentResult.Approved;
 import com.virtualcard.transaction.service.PaymentResult.Declined;
 import com.virtualcard.transaction.service.PaymentService;
 import com.virtualcard.transaction.service.TransactionHistoryService;
-import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -78,7 +78,7 @@ class OutboxIT {
             assertThat(row.getCreatedAt()).isNotNull();
             assertThat(row.getPublishedAt()).isNull();
             // The exact fields: no cardholder name
-            assertPayload(row, "{\"cardId\":\"%s\",\"initialBalance\":100.50}".formatted(cardId));
+            assertPayload(row, "{\"cardId\":\"%s\",\"initialBalance\":100.50,\"currency\":\"EUR\"}".formatted(cardId));
         });
     }
 
@@ -93,16 +93,16 @@ class OutboxIT {
     void paymentsAreInTheOutboxInOrderIncludingDeclines() {
         UUID cardId = createCard("100.00");
 
-        Approved spend = (Approved) payments.spend(cardId, new BigDecimal("30.25"), newKey());
-        Declined declined = (Declined) payments.spend(cardId, new BigDecimal("1000.00"), newKey());
-        Approved topUp = (Approved) payments.topUp(cardId, new BigDecimal("5.00"), newKey());
+        Approved spend = (Approved) payments.spend(cardId, eur("30.25"), newKey());
+        Declined declined = (Declined) payments.spend(cardId, eur("1000.00"), newKey());
+        Approved topUp = (Approved) payments.topUp(cardId, eur("5.00"), newKey());
 
         List<OutboxEventRecord> rows = outboxOf(cardId);
         assertThat(rows)
                 .extracting(OutboxEventRecord::getEventType)
                 .containsExactly("CardCreated", "TransactionRecorded", "TransactionRecorded", "TransactionRecorded");
         String payload = "{\"transactionId\":\"%s\",\"cardId\":\"%s\",\"type\":\"%s\",\"amount\":%s,"
-                + "\"status\":\"%s\",\"declineReason\":%s}";
+                + "\"status\":\"%s\",\"declineReason\":%s,\"currency\":\"EUR\"}";
         assertPayload(
                 rows.get(1),
                 payload.formatted(spend.transaction().id(), cardId, "SPEND", "30.25", "SUCCESSFUL", "null"));
@@ -125,7 +125,7 @@ class OutboxIT {
             for (int i = 0; i < threads; i++) {
                 futures.add(executor.submit(() -> {
                     start.await();
-                    return payments.spend(cardId, BigDecimal.TEN, key);
+                    return payments.spend(cardId, eur("10"), key);
                 }));
             }
             start.countDown();
@@ -133,7 +133,7 @@ class OutboxIT {
                 future.get(30, TimeUnit.SECONDS);
             }
         }
-        payments.spend(cardId, BigDecimal.TEN, key);
+        payments.spend(cardId, eur("10"), key);
 
         assertThat(outboxOf(cardId))
                 .extracting(OutboxEventRecord::getEventType)
@@ -148,11 +148,11 @@ class OutboxIT {
         String tooLong = "k".repeat(256);
 
         assertThatExceptionOfType(DataIntegrityViolationException.class)
-                .isThrownBy(() -> payments.spend(cardId, BigDecimal.TEN, tooLong));
+                .isThrownBy(() -> payments.spend(cardId, eur("10"), tooLong));
         assertThatExceptionOfType(DataIntegrityViolationException.class)
                 .isThrownBy(() -> cardService.createCard(command("100.00"), tooLong));
         assertThatExceptionOfType(CardNotFoundException.class)
-                .isThrownBy(() -> payments.spend(UUID.randomUUID(), BigDecimal.TEN, newKey()));
+                .isThrownBy(() -> payments.spend(UUID.randomUUID(), eur("10"), newKey()));
 
         assertThat(dsl.fetchCount(OUTBOX_EVENT)).isEqualTo(before);
     }
@@ -163,9 +163,9 @@ class OutboxIT {
         IllegalStateException failure = new IllegalStateException("outbox unavailable");
         doThrow(failure).when(outbox).insert(any());
 
-        assertThatThrownBy(() -> payments.spend(cardId, BigDecimal.TEN, key)).isSameAs(failure);
+        assertThatThrownBy(() -> payments.spend(cardId, eur("10"), key)).isSameAs(failure);
 
-        assertThat(cardService.getCard(cardId).balance()).isEqualTo(new BigDecimal("100.00"));
+        assertThat(cardService.getCard(cardId).balance()).isEqualTo(eur("100.00"));
         assertThat(history.list(cardId, 0, 10)).hasSize(1);
     }
 
@@ -174,7 +174,7 @@ class OutboxIT {
         UUID cardId = UUID.randomUUID();
 
         assertThatExceptionOfType(IllegalTransactionStateException.class)
-                .isThrownBy(() -> events.publishEvent(new CardCreatedEvent(cardId, BigDecimal.TEN, Instant.EPOCH)));
+                .isThrownBy(() -> events.publishEvent(new CardCreatedEvent(cardId, eur("10"), Instant.EPOCH)));
 
         assertThat(outboxOf(cardId)).isEmpty();
     }
@@ -195,7 +195,7 @@ class OutboxIT {
     }
 
     private static CreateCardCommand command(String balance) {
-        return new CreateCardCommand("Test Cardholder", new BigDecimal(balance));
+        return new CreateCardCommand("Test Cardholder", eur(balance));
     }
 
     private static String newKey() {

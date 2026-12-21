@@ -37,5 +37,6 @@ Dependencies between features point one way: `transaction` → `card` → `commo
 
 ## Domain rules
 
-- Money is `BigDecimal` in Java and `NUMERIC(19,2)` in PostgreSQL. Never use `double` or `float`. Compare amounts with `compareTo`, not `equals`.
+- Money is the `Money` value object in the domain: a `BigDecimal` amount, always at scale 2, and a `CurrencyCode`. In PostgreSQL it is `NUMERIC(19,2)` plus a `CHAR(3)` currency. Never use `double` or `float`. A bare `BigDecimal` is compared with `compareTo`, not `equals`; `Money.equals` is safe because the scale is fixed.
+- A card holds one currency. Never add or compare amounts in different currencies; there are no exchange rates.
 - A declined payment is a returned result, never an exception inside a transaction. Throwing would roll back the DECLINED transaction row and the idempotency record, which must be persisted.

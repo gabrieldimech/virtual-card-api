@@ -1,5 +1,6 @@
 package com.virtualcard.card.service;
 
+import static com.virtualcard.common.domain.MoneyFixtures.eur;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
@@ -18,7 +19,6 @@ import com.virtualcard.card.persistence.CardRepository;
 import com.virtualcard.idempotency.domain.IdempotentOperation;
 import com.virtualcard.idempotency.service.IdempotencyService;
 import com.virtualcard.idempotency.service.IdempotentOutcome;
-import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.Period;
@@ -72,12 +72,12 @@ class CardServiceTest {
         Card card = outcome.result();
         assertThat(card)
                 .isEqualTo(new Card(
-                        card.id(), "Test Cardholder", new BigDecimal("100.00"), CardStatus.ACTIVE, NOW, NOW, EXPIRES));
+                        card.id(), "Test Cardholder", eur("100.00"), CardStatus.ACTIVE, NOW, NOW, EXPIRES));
         assertThat(outcome.responseStatus()).isEqualTo(201);
         assertThat(outcome.resourceId()).isEqualTo(card.id());
         verify(cards).insert(card);
         // The ledger records the initial balance from this event, in the same transaction
-        verify(events).publishEvent(new CardCreatedEvent(card.id(), new BigDecimal("100.00"), NOW));
+        verify(events).publishEvent(new CardCreatedEvent(card.id(), eur("100.00"), NOW));
     }
 
     @Test
@@ -135,7 +135,7 @@ class CardServiceTest {
 
     @Test
     void changeStatusThrowsWhenTransitionIsNotAllowed() {
-        Card closed = new Card(UUID.randomUUID(), "Test Cardholder", BigDecimal.TEN, CardStatus.CLOSED, NOW, NOW, EXPIRES);
+        Card closed = new Card(UUID.randomUUID(), "Test Cardholder", eur("10"), CardStatus.CLOSED, NOW, NOW, EXPIRES);
         when(cards.changeStatusIfAllowed(closed.id(), CardStatus.ACTIVE)).thenReturn(Optional.empty());
         when(cards.findById(closed.id())).thenReturn(Optional.of(closed));
 
@@ -175,10 +175,10 @@ class CardServiceTest {
     }
 
     private static CreateCardCommand command(String name, String balance) {
-        return new CreateCardCommand(name, new BigDecimal(balance));
+        return new CreateCardCommand(name, eur(balance));
     }
 
     private static Card card() {
-        return new Card(UUID.randomUUID(), "Test Cardholder", BigDecimal.TEN, CardStatus.ACTIVE, NOW, NOW, EXPIRES);
+        return new Card(UUID.randomUUID(), "Test Cardholder", eur("10"), CardStatus.ACTIVE, NOW, NOW, EXPIRES);
     }
 }

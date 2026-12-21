@@ -4,7 +4,7 @@ import com.virtualcard.card.domain.BalanceChange;
 import com.virtualcard.card.domain.Card;
 import com.virtualcard.card.domain.CardNotFoundException;
 import com.virtualcard.card.persistence.CardRepository;
-import com.virtualcard.common.domain.MoneyUtil;
+import com.virtualcard.common.domain.Money;
 import com.virtualcard.idempotency.domain.IdempotentOperation;
 import com.virtualcard.idempotency.domain.RequestHash;
 import com.virtualcard.idempotency.service.IdempotencyService;
@@ -17,7 +17,6 @@ import com.virtualcard.transaction.domain.TransactionType;
 import com.virtualcard.transaction.persistence.TransactionRepository;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
-import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Optional;
@@ -60,15 +59,16 @@ public class PaymentService {
     }
 
     /**
-     * Takes the amount from the card, or declines if the card has expired, is not ACTIVE or is short of funds.
+     * Takes the amount from the card, or declines if the card has expired, is not ACTIVE, is in another currency or is
+     * short of funds.
      *
-     * @throws IllegalArgumentException if the amount is not a valid positive amount
+     * @throws IllegalArgumentException if the amount is not positive
      * @throws CardNotFoundException if the card does not exist
      * @throws com.virtualcard.idempotency.domain.IdempotencyConflictException if the key was used for a different
      *     request
      */
-    public PaymentResult spend(UUID cardId, BigDecimal amount, String idempotencyKey) {
-        BigDecimal debit = MoneyUtil.requirePositive(amount);
+    public PaymentResult spend(UUID cardId, Money amount, String idempotencyKey) {
+        Money debit = amount.requirePositive();
         return execute(
                 idempotencyKey,
                 IdempotentOperation.SPEND,
@@ -86,15 +86,15 @@ public class PaymentService {
     }
 
     /**
-     * Adds the amount to the card, or declines if the card has expired or is not ACTIVE.
+     * Adds the amount to the card, or declines if the card has expired, is not ACTIVE or is in another currency.
      *
-     * @throws IllegalArgumentException if the amount is not a valid positive amount
+     * @throws IllegalArgumentException if the amount is not positive
      * @throws CardNotFoundException if the card does not exist
      * @throws com.virtualcard.idempotency.domain.IdempotencyConflictException if the key was used for a different
      *     request
      */
-    public PaymentResult topUp(UUID cardId, BigDecimal amount, String idempotencyKey) {
-        BigDecimal credit = MoneyUtil.requirePositive(amount);
+    public PaymentResult topUp(UUID cardId, Money amount, String idempotencyKey) {
+        Money credit = amount.requirePositive();
         return execute(
                 idempotencyKey,
                 IdempotentOperation.TOP_UP,
@@ -116,9 +116,9 @@ public class PaymentService {
             String key,
             IdempotentOperation operation,
             UUID cardId,
-            BigDecimal amount,
+            Money amount,
             Supplier<IdempotentOutcome<PaymentResult>> action) {
-        String requestHash = RequestHash.of(operation, cardId.toString(), amount.toPlainString());
+        String requestHash = RequestHash.of(operation, amount, cardId.toString());
         return Timer.builder("card.transaction.duration")
                 .description("Time to process a spend or top-up, including the commit")
                 .tag("type", operation.name())
@@ -130,8 +130,8 @@ public class PaymentService {
     private IdempotentOutcome<PaymentResult> apply(
             UUID cardId,
             TransactionType type,
-            BigDecimal amount,
-            Optional<BigDecimal> newBalance,
+            Money amount,
+            Optional<Money> newBalance,
             Function<Card, DeclineReason> declineReason) {
         if (newBalance.isPresent()) {
             Transaction successful = record(cardId, type, amount, TransactionStatus.SUCCESSFUL, null);
@@ -146,7 +146,7 @@ public class PaymentService {
     }
 
     private Transaction record(
-            UUID cardId, TransactionType type, BigDecimal amount, TransactionStatus status, DeclineReason reason) {
+            UUID cardId, TransactionType type, Money amount, TransactionStatus status, DeclineReason reason) {
         Transaction transaction =
                 new Transaction(UUID.randomUUID(), cardId, type, amount, status, reason, clock.instant());
         transactions.insert(transaction);

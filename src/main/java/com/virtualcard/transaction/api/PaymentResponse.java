@@ -7,6 +7,6 @@ import java.math.BigDecimal;
 record PaymentResponse(TransactionResponse transaction, BigDecimal newBalance) {
 
     static PaymentResponse from(PaymentResult.Approved approved) {
-        return new PaymentResponse(TransactionResponse.from(approved.transaction()), approved.newBalance());
+        return new PaymentResponse(TransactionResponse.from(approved.transaction()), approved.newBalance().amount());
     }
 }
