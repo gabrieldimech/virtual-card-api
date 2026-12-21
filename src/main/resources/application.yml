@@ -14,8 +14,9 @@ spring:
     name: virtual-card-api
   datasource:
     hikari:
-      # Per application instance. PostgreSQL accepts 100 connections by default.
-      maximum-pool-size: 10
+      # Per application instance. Chosen with a load test (load-test/README.md): from 10 to 40, payments per second grew almost in
+      # step; 60 added little more. PostgreSQL accepts 100 connections by default, so two instances still fit.
+      maximum-pool-size: 40
       # Fail soon rather than queue for the default 30 s when the database cannot keep up
       connection-timeout: 3000
       validation-timeout: 1000
@@ -64,6 +65,18 @@ management:
     web:
       exposure:
         include: health,info,prometheus
+  metrics:
+    # Histogram buckets, so Prometheus can calculate percentiles across instances
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+        card.transaction.duration: true
+      minimum-expected-value:
+        http.server.requests: 1ms
+        card.transaction.duration: 1ms
+      maximum-expected-value:
+        http.server.requests: 10s
+        card.transaction.duration: 10s
 
 # Largest amount accepted in one request
 virtual-card:

@@ -30,7 +30,7 @@ class ContextLoadsIT {
 
     @Test
     void databaseLimitsAreApplied() {
-        assertThat(dataSource.getMaximumPoolSize()).isEqualTo(10);
+        assertThat(dataSource.getMaximumPoolSize()).isEqualTo(40);
         assertThat(dataSource.getConnectionTimeout()).isEqualTo(3000);
         assertThat(transactionManager.getDefaultTimeout()).isEqualTo(30);
     }
