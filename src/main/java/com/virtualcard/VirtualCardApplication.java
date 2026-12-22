@@ -1,9 +1,10 @@
 package com.virtualcard;
 
-import com.virtualcard.card.service.CardExpiryProperties;
-import com.virtualcard.common.api.AmountLimits;
-import com.virtualcard.common.api.RateLimitProperties;
-import com.virtualcard.transaction.api.HistoryProperties;
+import com.virtualcard.audit.application.AuditProperties;
+import com.virtualcard.card.application.CardExpiryProperties;
+import com.virtualcard.common.adapter.in.web.AmountLimits;
+import com.virtualcard.common.adapter.in.web.RateLimitProperties;
+import com.virtualcard.transaction.adapter.in.web.HistoryProperties;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -11,6 +12,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 @SpringBootApplication
 @EnableConfigurationProperties({
     AmountLimits.class,
+    AuditProperties.class,
     CardExpiryProperties.class,
     HistoryProperties.class,
     RateLimitProperties.class

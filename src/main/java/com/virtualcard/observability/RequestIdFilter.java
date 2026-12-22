@@ -1,6 +1,6 @@
 package com.virtualcard.observability;
 
-import com.virtualcard.common.api.FilterOrder;
+import com.virtualcard.common.adapter.in.web.FilterOrder;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;

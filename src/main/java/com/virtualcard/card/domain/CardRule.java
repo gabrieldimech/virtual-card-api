@@ -7,7 +7,7 @@ import java.util.Optional;
  * One rule a card type adds to the checks every card has: active, not expired, same currency and, for a spend,
  * enough funds. A type is a list of rules, so a rule is written once and any type can use it.
  *
- * <p>Each rule overrides only the hooks it needs. A hook sees the payment, never the card, so the card repository
+ * <p>Each rule overrides only the hooks it needs. A hook sees the payment, never the card, so the card store adapter
  * can work out in advance which types a payment is refused for, and put that into its conditional UPDATE. The
  * check and the balance change stay one statement, and the SQL cannot drift from the Java.
  *

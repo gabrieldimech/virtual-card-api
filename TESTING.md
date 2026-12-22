@@ -28,10 +28,10 @@ One class or method:
 
 | Layer | What it checks | Uses | Classes |
 |---|---|---|---|
-| Unit | Business rules, and service logic with mocked repositories | JUnit, Mockito | `CardTest`, `TransactionTest`, `MoneyTest`, `RequestHashTest`, `CardServiceTest`, `PaymentServiceTest`, `InitialLoadRecorderTest`, `TransactionHistoryServiceTest`, `IdempotencyServiceTest`, `OutboxPublisherTest`, `ActivityListenerTest`, `RequestIdFilterTest` |
+| Unit | Business rules, and use cases with their ports mocked | JUnit, Mockito | `CardTest`, `TransactionTest`, `MoneyTest`, `RequestHashTest`, `CardServiceTest`, `PaymentServiceTest`, `InitialLoadRecorderTest`, `TransactionHistoryServiceTest`, `IdempotencyServiceTest`, `OutboxPublisherTest`, `ActivityListenerTest`, `RequestIdFilterTest` |
 | Web slice | Validation, status codes, error format, rate limiting | `@WebMvcTest`, MockMvc, mocked services | `CardControllerTest`, `TransactionControllerTest`, `RateLimitFilterTest` |
-| Persistence slice | Each query against the real schema. Every test rolls back | `@JooqTest`, PostgreSQL container | `CardRepositoryIT`, `TransactionRepositoryIT`, `IdempotencyRepositoryIT` |
-| Integration | Real commits, rollbacks and database constraints | `@SpringBootTest`, PostgreSQL container | `ContextLoadsIT`, `SchemaIT`, `CardServiceIT`, `TransactionHistoryServiceIT`, `PaymentServiceIT`, `CardExpiryIT`, `OutboxIT`, `OutboxRepositoryIT` |
+| Persistence adapters | Each port's contract, against the real schema. Every test rolls back | `@JooqTest`, PostgreSQL container | `JooqCardStoreIT`, `JooqTransactionStoreIT`, `JooqIdempotencyStoreIT` |
+| Integration | Real commits, rollbacks and database constraints | `@SpringBootTest`, PostgreSQL container | `ContextLoadsIT`, `SchemaIT`, `CardServiceIT`, `TransactionHistoryServiceIT`, `PaymentServiceIT`, `CardExpiryIT`, `OutboxIT`, `JooqOutboxStoreIT` |
 | HTTP | The running application, from request to database | Real Tomcat, PostgreSQL container | `VirtualCardApiIT`, `ObservabilityIT`, `RequestLimitsIT` |
 | Kafka | Publishing, consuming and outages | PostgreSQL and Kafka containers | `OutboxPublisherIT`, `AuditConsumerIT`, `KafkaOutageIT` |
 
@@ -49,7 +49,7 @@ Two techniques are used across these layers:
 | 100 simultaneous spends with funds for 50: exactly 50 succeed, 50 are declined, and the balance ends at 0 | `PaymentServiceIT.hundredConcurrentSpendsWithFundsForFiftyNeverOverdraw` |
 | Mixed simultaneous spends and top-ups never go negative and add up exactly | `PaymentServiceIT.concurrentSpendsAndTopUpsAddUp` |
 | The whole balance can be spent, but not a cent more | `CardTest.Debit.approvesExactBalanceLeavingZero`, `CardTest.Debit.declinesWhenAmountExceedsBalance` |
-| The conditional update changes nothing when funds are short | `CardRepositoryIT.debitIsEmptyAndChangesNothingForInsufficientFunds` |
+| The conditional update changes nothing when funds are short | `JooqCardStoreIT.debitIsEmptyAndChangesNothingForInsufficientFunds` |
 | The database refuses a negative balance, even if the code is wrong | `SchemaIT.rejectsInsertWithNegativeBalance`, `SchemaIT.rejectsUpdateThatTakesBalanceBelowZero` |
 | A card cannot be created with a negative balance | `CardTest.Creation.rejectsNegativeBalance`, `CardControllerTest.createRejectsInvalidBody` |
 
@@ -73,19 +73,19 @@ Two techniques are used across these layers:
 | Proof | Test |
 |---|---|
 | Both are declined on blocked and closed cards | `PaymentServiceIT.spendAndTopUpAreDeclinedOnInactiveCard` |
-| The conditional update changes nothing on such a card | `CardRepositoryIT.debitIsEmptyAndChangesNothingForInactiveCard`, `CardRepositoryIT.creditIsEmptyAndChangesNothingForInactiveCard` |
+| The conditional update changes nothing on such a card | `JooqCardStoreIT.debitIsEmptyAndChangesNothingForInactiveCard`, `JooqCardStoreIT.creditIsEmptyAndChangesNothingForInactiveCard` |
 | Over HTTP: block, payments declined, unblock, payment accepted | `VirtualCardApiIT.cardLifecycle` |
-| Only allowed status changes work, and closed is final | `CardTest.StatusChange.allowsTransition`, `CardTest.StatusChange.forbidsLeavingClosed`, `CardRepositoryIT.closedCardCannotBeReopened` |
+| Only allowed status changes work, and closed is final | `CardTest.StatusChange.allowsTransition`, `CardTest.StatusChange.forbidsLeavingClosed`, `JooqCardStoreIT.closedCardCannotBeReopened` |
 | An expired card is declined from the exact moment it expires | `CardExpiryIT.cardWorksUntilItExpiresAndIsDeclinedBeforeTheJobHasRun` |
 
 ### Each card type follows its rules
 
 | Proof | Test |
 |---|---|
-| A standard card stays active after a spend and can be topped up | `CardTest.Types.standardCardStaysActiveAfterASpendAndCanBeToppedUp`, `CardRepositoryIT.standardCardStaysActiveAfterASpend` |
-| A single-use card is closed by the same statement as its spend | `CardTest.Types.singleUseCardSpendsOnceAndThenCloses`, `CardRepositoryIT.singleUseCardIsClosedByTheSameStatementAsItsSpend` |
+| A standard card stays active after a spend and can be topped up | `CardTest.Types.standardCardStaysActiveAfterASpendAndCanBeToppedUp`, `JooqCardStoreIT.standardCardStaysActiveAfterASpend` |
+| A single-use card is closed by the same statement as its spend | `CardTest.Types.singleUseCardSpendsOnceAndThenCloses`, `JooqCardStoreIT.singleUseCardIsClosedByTheSameStatementAsItsSpend` |
 | Of 20 simultaneous spends on a single-use card, exactly one is approved | `PaymentServiceIT.singleUseCardApprovesExactlyOneOfManySimultaneousSpends` |
-| A single-use card cannot be topped up; the decline is recorded | `CardTest.Types.singleUseCardCannotBeToppedUp`, `CardRepositoryIT.singleUseCardCannotBeToppedUpAndADeclinedSpendLeavesItOpen`, `PaymentServiceIT.singleUseCardTopUpIsDeclinedAndRecorded` |
+| A single-use card cannot be topped up; the decline is recorded | `CardTest.Types.singleUseCardCannotBeToppedUp`, `JooqCardStoreIT.singleUseCardCannotBeToppedUpAndADeclinedSpendLeavesItOpen`, `PaymentServiceIT.singleUseCardTopUpIsDeclinedAndRecorded` |
 | A single-use card must be funded when it is created | `CardServiceTest.singleUseCardMustBeFundedWhenCreated`, `CardControllerTest.createRejectsSingleUseCardWithoutFunds` |
 | Unknown types are refused by the API and the database | `CardControllerTest.createRejectsUnknownType`, `SchemaIT.cardTypeIsLimitedToTheKnownTypes` |
 | The same key for another card type is a conflict; a card always has a type and an expiry | `PaymentServiceIT.sameKeyForAnotherCardTypeConflicts`, `CardTest.Types.typeAndExpiryAreRequired` |
@@ -98,8 +98,8 @@ Two techniques are used across these layers:
 |---|---|
 | Amounts in different currencies are never added, subtracted or compared | `MoneyTest.refusesToMixCurrencies` |
 | A spend or top-up in another currency is declined and kept in the ledger, and the balance is unchanged | `CardTest.Debit.declinesPaymentInAnotherCurrency`, `CardTest.Credit.declinesTopUpInAnotherCurrency`, `PaymentServiceIT.paymentInAnotherCurrencyIsDeclinedAndRecorded` |
-| The conditional update changes nothing for another currency | `CardRepositoryIT.debitAndCreditAreEmptyAndChangeNothingForAnotherCurrency` |
-| A card in USD spends, tops up and reconciles in USD | `PaymentServiceIT.dollarCardSpendsAndTopsUpInDollars`, `TransactionRepositoryIT.sumIsInTheCardsCurrency` |
+| The conditional update changes nothing for another currency | `JooqCardStoreIT.debitAndCreditAreEmptyAndChangeNothingForAnotherCurrency` |
+| A card in USD spends, tops up and reconciles in USD | `PaymentServiceIT.dollarCardSpendsAndTopsUpInDollars`, `JooqTransactionStoreIT.sumIsInTheCardsCurrency` |
 | The database refuses unsupported currencies, and a successful ledger row in another currency than its card's | `SchemaIT.currencyIsRequiredAndLimitedToTheSupportedCodes`, `SchemaIT.rejectsSuccessfulTransactionInAnotherCurrencyThanTheCard` |
 | Unsupported or missing currencies are a 400; a new card without one is in EUR | `TransactionControllerTest.rejectsUnsupportedCurrency`, `TransactionControllerTest.requiresCurrency`, `CardControllerTest.createRejectsUnsupportedCurrency`, `CardControllerTest.createReturns201WithLocation` |
 | The same key with another currency is a conflict | `PaymentServiceIT.sameKeyWithDifferentCurrencyConflicts` |
@@ -114,7 +114,7 @@ Two techniques are used across these layers:
 | A decline is kept, not rolled back | `PaymentServiceIT.declineSurvivesCommitAndReplaysAsTheSame422` |
 | The reconciliation check itself notices a wrong balance | `PaymentServiceIT.reconcilerReportsBalanceThatDoesNotMatchTheLedger` |
 | The expiry job does not wait for a card that is being used | `CardExpiryIT.jobSkipsACardThatIsInUseAndClosesItNextTime` |
-| Two publishers do not take the same events | `OutboxRepositoryIT.anotherInstanceSkipsLockedEventsAndTheirSuccessors` |
+| Two publishers do not take the same events | `JooqOutboxStoreIT.anotherInstanceSkipsLockedEventsAndTheirSuccessors` |
 
 ### Scaling to thousands of users
 
@@ -135,9 +135,9 @@ The limits that protect the service are tested automatically:
 | Spend, with an error if funds are insufficient | `PaymentServiceIT.spendAndTopUpChangeBalanceAndLedger`, `TransactionControllerTest.declineReturns422WithReasonAndTransactionId` |
 | Top up | `PaymentServiceIT.spendAndTopUpChangeBalanceAndLedger`, `TransactionControllerTest.approvedTopUpReturns201WithTransaction` |
 | Card details with the current balance | `CardControllerTest.getReturnsCard`, `VirtualCardApiIT.cardLifecycle` |
-| Transaction history, newest first, with stable pages | `TransactionRepositoryIT.returnsPagesNewestFirst`, `TransactionRepositoryIT.pagesDoNotOverlapWhenTimestampsAreEqual`, `TransactionHistoryServiceIT.listsTransactionsInPagesNewestFirst` |
-| Card can be active, blocked or closed | `CardRepositoryIT.changesStatusWhenAllowed`, `CardControllerTest.changeStatusReturnsCard` |
-| Transaction can be successful, declined or pending | `TransactionTest`, `TransactionRepositoryIT`. No operation creates `PENDING` yet |
+| Transaction history, newest first, with stable pages | `JooqTransactionStoreIT.returnsPagesNewestFirst`, `JooqTransactionStoreIT.pagesDoNotOverlapWhenTimestampsAreEqual`, `TransactionHistoryServiceIT.listsTransactionsInPagesNewestFirst` |
+| Card can be active, blocked or closed | `JooqCardStoreIT.changesStatusWhenAllowed`, `CardControllerTest.changeStatusReturnsCard` |
+| Transaction can be successful, declined or pending | `TransactionTest`, `JooqTransactionStoreIT`. No operation creates `PENDING` yet |
 | Amounts are positive, have at most two decimal places and respect the maximum | `TransactionControllerTest.rejectsInvalidAmount`, `TransactionControllerTest.acceptsTheSmallestAmountAndTheConfiguredMaximum`, `MoneyTest` |
 | Unknown card gives 404 on every endpoint | `VirtualCardApiIT.unknownCardIs404Everywhere` |
 | History cannot be changed or deleted | `SchemaIT.rejectsUpdateOfTransaction`, `SchemaIT.rejectsDeleteOfTransaction` |

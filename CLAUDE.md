@@ -19,14 +19,17 @@ Virtual card issuance API. The step-by-step plan and settled design decisions ar
 
 Package by feature: `card`, `transaction`, `idempotency`, `audit`, `common`, `observability`.
 
-Sub-packages inside a feature, created only when needed:
+Each feature follows ports and adapters (hexagonal). Sub-packages, created only when needed:
 
-- `api`: controllers and request/response DTOs
-- `service`: use cases and transaction boundaries
-- `domain`: domain model and business rules
-- `persistence`: jOOQ repositories and record mapping
+- `domain`: domain model and business rules. Never imports Spring, jOOQ, Kafka or an outer layer.
+- `application`: use cases and transaction boundaries. Depends on `domain` and on its own ports, never on an adapter.
+- `application/port/out`: interfaces the use cases need from outside, such as `CardStore`. A port's Javadoc states its contract, including any atomicity the use cases rely on.
+- `adapter/in/<technology>`: drives the application, such as `adapter/in/web` (controllers, DTOs, filters) or `adapter/in/kafka`.
+- `adapter/out/<technology>`: implements a port, such as `adapter/out/persistence` (`Jooq*Store`, jOOQ and record mapping) or `adapter/out/kafka`.
 
-Dependencies between features point one way: `transaction` → `card` → `common`; `audit` and `observability` only consume events. `common` never imports a feature, and `domain` never imports Spring, jOOQ or an outer layer.
+No inbound port interfaces: an inbound adapter calls the use case class directly. Another feature is used through its `application` classes and ports, never its adapters.
+
+Dependencies between features point one way: `transaction` → `card` → `common`; `audit` and `observability` only consume events. `common` never imports a feature.
 
 ## Tests
 

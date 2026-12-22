@@ -83,7 +83,7 @@ Amounts have at most two decimal places and at most 10,000 per request by defaul
 | `STANDARD` | none | Any number of spends and top-ups |
 | `SINGLE_USE` | `NoTopUps`, `ClosesAfterSpend` | Must be created with funds and cannot be topped up. Its first approved spend closes it in the same statement, so of 20 simultaneous spends exactly one is approved |
 
-A type is a list of `CardRule`s. Each rule overrides only the hooks it needs: `declinesSpend`, `declinesTopUp`, `statusAfterSpend` and `requiresInitialBalance`. A hook sees the payment, never the card, so `CardRepository` evaluates the rules for every type before the UPDATE and filters on the type column (`type NOT IN (...)`, `CASE WHEN type IN (...) THEN 'CLOSED'`). The rules stay part of the single conditional UPDATE, and the SQL cannot drift from the Java.
+A type is a list of `CardRule`s. Each rule overrides only the hooks it needs: `declinesSpend`, `declinesTopUp`, `statusAfterSpend` and `requiresInitialBalance`. A hook sees the payment, never the card, so `JooqCardStore` evaluates the rules for every type before the UPDATE and filters on the type column (`type NOT IN (...)`, `CASE WHEN type IN (...) THEN 'CLOSED'`). The rules stay part of the single conditional UPDATE, and the SQL cannot drift from the Java.
 
 - **A type made of existing rules** is one enum constant, and its name in the `ck_card_type` constraint in a new migration.
 - **A rule that depends only on the payment,** such as a cap per spend, is one `CardRule` record, a decline reason and its message. No SQL changes.
@@ -121,7 +121,7 @@ Docker Compose does not need to be running. [TESTING.md](TESTING.md) explains th
 
 ## Code structure
 
-One Maven module, one package per feature:
+One Maven module, one package per feature, each built as **ports and adapters** (hexagonal):
 
 | Package | Responsibility |
 |---|---|
@@ -132,7 +132,50 @@ One Maven module, one package per feature:
 | `observability` | Request ids, business logs and metrics |
 | `common` | Money, error format, request limits, clock |
 
-Inside a feature, `api` holds controllers and DTOs, `service` the use cases and transactions, `domain` the business rules without Spring or SQL, and `persistence` the jOOQ repositories.
+```
+ adapter/in                     application                      adapter/out
+ ───────────                    ───────────                      ───────────
+ web: controllers,   ──▶   use cases (CardService,    ──▶ port ◀── persistence: Jooq*Store
+ filters, DTOs              PaymentService,                         kafka: OutboxPublisher
+ kafka: AuditConsumer       AuditRecorder, ...)
+                                    │
+                                    ▼
+                                 domain  (Card, CardRule, Money...: no Spring, SQL or Kafka)
+```
+
+Inside a feature:
+
+- **`domain`** holds the business rules and imports nothing from Spring, jOOQ or Kafka.
+- **`application`** holds the use cases and their transactions. It depends only on the domain and on its own ports, in `application/port/out`.
+- **`adapter/in/...`** drives the application: HTTP in `adapter/in/web`, Kafka in `adapter/in/kafka`.
+- **`adapter/out/...`** implements the ports: jOOQ in `adapter/out/persistence`, Kafka in `adapter/out/kafka`.
+
+Scheduled jobs that are business work, `CardExpiryJob` and `OutboxCleanup`, are use cases in `application`, triggered by Spring's scheduler. `OutboxPublisher` is scheduled too, but only relays events to Kafka, so it is an adapter. `observability` holds only adapters, a request filter and a listener for domain events, so it has no sub-packages.
+
+| Port (application) | Contract | Adapter |
+|---|---|---|
+| `CardStore` | Its `...IfAllowed` methods check and change atomically; this is the concurrency guarantee | `JooqCardStore` |
+| `TransactionStore` | Append-only ledger: no update or delete | `JooqTransactionStore` |
+| `IdempotencyStore` | Insert fails on a duplicate key, which detects simultaneous duplicates | `JooqIdempotencyStore` |
+| `OutboxStore` | Events locked per batch, one per card, oldest first | `JooqOutboxStore`, read by `OutboxPublisher` (Kafka) |
+| `AuditLogStore` | Each event stored once | `JooqAuditLogStore` |
+| Domain events (Spring's `ApplicationEventPublisher`) | Published inside the transaction | `OutboxWriter`, `InitialLoadRecorder`, and after commit `ActivityListener` |
+| `Clock` | The current time | System clock; tests control it |
+
+Each port has one production adapter today. The ports still matter:
+- **The use cases are tested without a database,** with the ports mocked (`CardServiceTest`, `PaymentServiceTest`, ...).
+- **`transaction` uses `card` through its port,** not through its storage.
+- **Each adapter's integration test proves the contract** (`JooqCardStoreIT` and the others), so another implementation would know what it must guarantee.
+
+There are no inbound port interfaces. With one controller per use case they would add a layer without separating anything.
+
+**Adding an external system,** such as a card processor or fraud scoring:
+1. Define what the use case needs as a port in `application/port/out`, in domain terms, for example `PaymentAuthoriser.authorise(cardId, amount)` returning an approval or a decline reason.
+2. Implement it in `adapter/out/<provider>`, translating the provider's model, with a timeout and a fallback decided in advance.
+3. Call it from the use case before the payment transaction, never inside it.
+4. Test the use case with a fake, and the adapter against a stub of the provider, for example WireMock.
+
+Dependencies between features point one way:
 
 ```
 common  ◀──  card  ◀──  transaction  ◀──  audit, observability
@@ -140,7 +183,7 @@ common  ◀──  card  ◀──  transaction  ◀──  audit, observability
               └─ idempotency ┘   (used by both)
 ```
 
-Dependencies point one way. `card` knows nothing about payments: it publishes `CardCreatedEvent` inside its transaction, and `transaction` records the initial balance from it. `audit` and `observability` only listen to domain events, so nothing depends on them. This is the line a split into services would follow.
+`card` knows nothing about payments: it publishes `CardCreatedEvent` inside its transaction, and `transaction` records the initial balance from it. `audit` and `observability` only listen to domain events, so nothing depends on them. This is the line a split into services would follow.
 
 ## Design choices
 
