@@ -114,6 +114,27 @@ class VirtualCardApiIT {
     }
 
     @Test
+    void singleUseCardPaysOnceThenCloses() {
+        ResponseEntity<JsonNode> created = post(
+                "/api/v1/cards",
+                newKey(),
+                Map.of("cardholderName", "Test Cardholder", "initialBalance", 50, "type", "SINGLE_USE"));
+        assertThat(created.getStatusCode().value()).isEqualTo(201);
+        assertThat(created.getBody().get("type").asString()).isEqualTo("SINGLE_USE");
+        String card = created.getHeaders().getLocation().getPath();
+
+        assertDeclined(post(card + "/top-ups", newKey(), Map.of("amount", 1, "currency", "EUR")), "TOP_UP_NOT_ALLOWED");
+        assertThat(post(card + "/spend", newKey(), Map.of("amount", 20, "currency", "EUR"))
+                        .getStatusCode()
+                        .value())
+                .isEqualTo(201);
+        assertDeclined(post(card + "/spend", newKey(), Map.of("amount", 1, "currency", "EUR")), "CARD_NOT_ACTIVE");
+
+        assertThat(get(card).getBody().get("status").asString()).isEqualTo("CLOSED");
+        assertBalance(card, "30.00");
+    }
+
+    @Test
     void unknownCardIs404Everywhere() {
         String card = "/api/v1/cards/" + UUID.randomUUID();
 

@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.assertj.core.api.Assertions.tuple;
 
+import com.virtualcard.card.domain.CardType;
 import com.virtualcard.common.domain.Money;
 import com.virtualcard.PostgresTestConfiguration;
 import com.virtualcard.card.domain.Card;
@@ -96,7 +97,7 @@ class PaymentServiceIT {
         UUID cardId = UUID.randomUUID();
         Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS);
         Instant expires = now.plus(1, ChronoUnit.DAYS);
-        cards.insert(new Card(cardId, "Test Cardholder", eur("100.00"), status, now, now, expires));
+        cards.insert(new Card(cardId, "Test Cardholder", CardType.STANDARD, eur("100.00"), status, now, now, expires));
 
         Declined spend = (Declined) payments.spend(cardId, eur("1"), newKey());
         Declined topUp = (Declined) payments.topUp(cardId, eur("1"), newKey());
@@ -248,7 +249,7 @@ class PaymentServiceIT {
     @Test
     void dollarCardSpendsAndTopsUpInDollars() {
         UUID cardId = cardService
-                .createCard(new CreateCardCommand("Test Cardholder", usd("50.00")), newKey())
+                .createCard(new CreateCardCommand("Test Cardholder", CardType.STANDARD, usd("50.00")), newKey())
                 .id();
 
         Approved spend = (Approved) payments.spend(cardId, usd("20.00"), newKey());
@@ -261,6 +262,52 @@ class PaymentServiceIT {
         assertThat(payments.spend(cardId, eur("1.00"), newKey()))
                 .isInstanceOfSatisfying(
                         Declined.class, declined -> assertThat(declined.reason()).isEqualTo(DeclineReason.CURRENCY_MISMATCH));
+    }
+
+    @Test
+    void singleUseCardApprovesExactlyOneOfManySimultaneousSpends() throws Exception {
+        UUID cardId = cardService
+                .createCard(new CreateCardCommand("Test Cardholder", CardType.SINGLE_USE, eur("100.00")), newKey())
+                .id();
+
+        List<PaymentResult> results =
+                runConcurrently(Collections.nCopies(20, () -> payments.spend(cardId, eur("10"), newKey())));
+
+        assertThat(approved(results)).singleElement().satisfies(spend -> assertThat(spend.newBalance())
+                .isEqualTo(eur("90.00")));
+        assertThat(declined(results))
+                .hasSize(19)
+                .allSatisfy(decline -> assertThat(decline.reason()).isEqualTo(DeclineReason.CARD_NOT_ACTIVE));
+        Card card = cardService.getCard(cardId);
+        assertThat(card.status()).isEqualTo(CardStatus.CLOSED);
+        assertThat(card.balance()).isEqualTo(eur("90.00"));
+        assertReconciled(cardId);
+    }
+
+    @Test
+    void singleUseCardTopUpIsDeclinedAndRecorded() {
+        UUID cardId = cardService
+                .createCard(new CreateCardCommand("Test Cardholder", CardType.SINGLE_USE, eur("20.00")), newKey())
+                .id();
+
+        Declined topUp = (Declined) payments.topUp(cardId, eur("5.00"), newKey());
+
+        assertThat(topUp.reason()).isEqualTo(DeclineReason.TOP_UP_NOT_ALLOWED);
+        assertThat(ledger(cardId))
+                .filteredOn(row -> row.status() == TransactionStatus.DECLINED)
+                .extracting(Transaction::id, Transaction::declineReason)
+                .containsExactly(tuple(topUp.transactionId(), DeclineReason.TOP_UP_NOT_ALLOWED));
+        assertThat(balance(cardId)).isEqualTo(new BigDecimal("20.00"));
+        assertThat(cardService.getCard(cardId).status()).isEqualTo(CardStatus.ACTIVE);
+    }
+
+    @Test
+    void sameKeyForAnotherCardTypeConflicts() {
+        cardService.createCard(new CreateCardCommand("Test Cardholder", CardType.STANDARD, eur("10.00")), key);
+
+        assertThatExceptionOfType(IdempotencyConflictException.class)
+                .isThrownBy(() -> cardService.createCard(
+                        new CreateCardCommand("Test Cardholder", CardType.SINGLE_USE, eur("10.00")), key));
     }
 
     @Test
@@ -357,7 +404,7 @@ class PaymentServiceIT {
 
     private UUID createCard(String balance) {
         return cardService
-                .createCard(new CreateCardCommand("Test Cardholder", eur(balance)), newKey())
+                .createCard(new CreateCardCommand("Test Cardholder", CardType.STANDARD, eur(balance)), newKey())
                 .id();
     }
 

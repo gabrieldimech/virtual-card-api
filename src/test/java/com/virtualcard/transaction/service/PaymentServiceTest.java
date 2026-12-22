@@ -13,6 +13,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.virtualcard.card.domain.CardType;
 import com.virtualcard.common.domain.Money;
 import com.virtualcard.card.domain.Card;
 import com.virtualcard.card.domain.CardNotFoundException;
@@ -242,6 +243,6 @@ class PaymentServiceTest {
     }
 
     private static Card card(String balance, CardStatus status) {
-        return new Card(CARD_ID, "Test Cardholder", eur(balance), status, NOW, NOW, NOW.plusSeconds(1));
+        return new Card(CARD_ID, "Test Cardholder", CardType.STANDARD, eur(balance), status, NOW, NOW, NOW.plusSeconds(1));
     }
 }

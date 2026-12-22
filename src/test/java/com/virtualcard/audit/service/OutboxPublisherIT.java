@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import com.virtualcard.PostgresTestConfiguration;
+import com.virtualcard.card.domain.CardType;
 import com.virtualcard.card.service.CardService;
 import com.virtualcard.card.service.CreateCardCommand;
 import com.virtualcard.jooq.tables.records.OutboxEventRecord;
@@ -62,7 +63,7 @@ class OutboxPublisherIT {
     @Test
     void eventsReachTheTopicInOrderKeyedByCardAndAreMarkedPublished() {
         UUID cardId = cards.createCard(
-                        new CreateCardCommand("Test Cardholder", eur("100.00")), newKey())
+                        new CreateCardCommand("Test Cardholder", CardType.STANDARD, eur("100.00")), newKey())
                 .id();
         payments.spend(cardId, eur("30.50"), newKey());
         payments.spend(cardId, eur("1000.00"), newKey());

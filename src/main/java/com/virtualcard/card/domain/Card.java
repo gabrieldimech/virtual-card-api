@@ -4,6 +4,7 @@ import com.virtualcard.common.domain.CurrencyCode;
 import com.virtualcard.common.domain.Money;
 import java.time.Instant;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -13,6 +14,7 @@ import java.util.UUID;
 public record Card(
         UUID id,
         String cardholderName,
+        CardType type,
         Money balance,
         CardStatus status,
         Instant createdAt,
@@ -29,9 +31,16 @@ public record Card(
             throw new IllegalArgumentException("cardholderName must not be blank");
         }
         Objects.requireNonNull(balance, "balance must not be null");
+        // A card stored before cards had a type, for example in an idempotency record, is a standard one
+        type = type == null ? CardType.STANDARD : type;
         if (balance.isNegative()) {
             throw new IllegalArgumentException("balance must not be negative");
         }
+    }
+
+    /** The status the card has after an approved spend, as its type's rules decide: CLOSED for a single-use card. */
+    public CardStatus statusAfterSpend() {
+        return type.statusAfterSpend(status);
     }
 
     /** The card holds money in one currency, set when it is created. */
@@ -45,8 +54,8 @@ public record Card(
 
     /**
      * Evaluates taking an amount from the card. An expired or inactive card is declined first, then a payment in
-     * another currency, and only then are funds checked. Expiry comes first, so the reason is the same before and
-     * after the expiry job closes the card.
+     * another currency, then anything the card type's rules decline, and only then are funds checked. Expiry comes
+     * first, so the reason is the same before and after the expiry job closes the card.
      *
      * @throws IllegalArgumentException if the amount is not positive
      */
@@ -56,6 +65,10 @@ public record Card(
         if (refused != null) {
             return new BalanceChange.Declined(refused);
         }
+        Optional<DeclineReason> byType = type.declinesSpend(debit);
+        if (byType.isPresent()) {
+            return new BalanceChange.Declined(byType.get());
+        }
         if (balance.isLessThan(debit)) {
             return new BalanceChange.Declined(DeclineReason.INSUFFICIENT_FUNDS);
         }
@@ -63,7 +76,8 @@ public record Card(
     }
 
     /**
-     * Evaluates adding an amount to the card, declining it for the same reasons as a debit except funds.
+     * Evaluates adding an amount to the card, declining it for the same reasons as a debit except funds, then for
+     * anything the card type's rules decline, such as a top-up on a single-use card.
      *
      * @throws IllegalArgumentException if the amount is not positive
      */
@@ -72,6 +86,10 @@ public record Card(
         DeclineReason refused = refusal(credit, now);
         if (refused != null) {
             return new BalanceChange.Declined(refused);
+        }
+        Optional<DeclineReason> byType = type.declinesTopUp(credit);
+        if (byType.isPresent()) {
+            return new BalanceChange.Declined(byType.get());
         }
         return new BalanceChange.Approved(balance.plus(credit));
     }
@@ -103,6 +121,6 @@ public record Card(
         if (!status.canTransitionTo(target)) {
             throw new InvalidStatusTransitionException(status, target);
         }
-        return new Card(id, cardholderName, balance, target, createdAt, now, expiresAt);
+        return new Card(id, cardholderName, type, balance, target, createdAt, now, expiresAt);
     }
 }

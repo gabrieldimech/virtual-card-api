@@ -41,7 +41,7 @@ class SchemaIT {
         assertThat(flyway.info().applied())
                 .extracting(MigrationInfo::getScript)
                 .contains("V1__init.sql", "V2__outbox_and_audit_log.sql", "V3__outbox_order_per_aggregate.sql",
-                        "V4__card_expiry.sql", "V5__currency.sql");
+                        "V4__card_expiry.sql", "V5__currency.sql", "V6__card_type.sql");
         assertThat(flyway.info().pending()).isEmpty();
 
         assertThat(dsl.fetchCount(CARD)).isNotNegative();
@@ -119,6 +119,7 @@ class SchemaIT {
                         .set(CARD.ID, UUID.randomUUID())
                         .set(CARD.CARDHOLDER_NAME, "Test Cardholder")
                         .set(CARD.BALANCE, BigDecimal.TEN)
+                        .set(CARD.TYPE, "STANDARD")
                         .set(CARD.STATUS, "ACTIVE")
                         .set(CARD.EXPIRES_AT, OffsetDateTime.now().plusYears(1))
                         .execute())
@@ -129,6 +130,14 @@ class SchemaIT {
         assertThatThrownBy(() -> insertTransaction(cardId, "1.00", "DECLINED", "JPY"))
                 .isInstanceOf(DataIntegrityViolationException.class)
                 .hasMessageContaining("ck_card_transaction_currency");
+    }
+
+    @Test
+    void cardTypeIsLimitedToTheKnownTypes() {
+        assertThat(insertCard("10.00", "EUR", "SINGLE_USE")).isNotNull();
+        assertThatThrownBy(() -> insertCard("10.00", "EUR", "GIFT"))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("ck_card_type");
     }
 
     @Test
@@ -150,12 +159,17 @@ class SchemaIT {
     }
 
     private UUID insertCard(String balance, String currency) {
+        return insertCard(balance, currency, "STANDARD");
+    }
+
+    private UUID insertCard(String balance, String currency, String type) {
         UUID id = UUID.randomUUID();
         dsl.insertInto(CARD)
                 .set(CARD.ID, id)
                 .set(CARD.CARDHOLDER_NAME, "Test Cardholder")
                 .set(CARD.BALANCE, new BigDecimal(balance))
                 .set(CARD.CURRENCY, currency)
+                .set(CARD.TYPE, type)
                 .set(CARD.STATUS, "ACTIVE")
                 .set(CARD.EXPIRES_AT, OffsetDateTime.now().plusYears(1))
                 .execute();

@@ -4,6 +4,7 @@ import static com.virtualcard.common.domain.MoneyFixtures.eur;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.virtualcard.card.domain.CardCreatedEvent;
+import com.virtualcard.card.domain.CardType;
 import com.virtualcard.card.domain.DeclineReason;
 import com.virtualcard.transaction.domain.PaymentRecordedEvent;
 import com.virtualcard.transaction.domain.Transaction;
@@ -24,7 +25,7 @@ class ActivityListenerTest {
     void countsCreatedCards() {
         assertThat(meters.get("cards.created").counter().count()).isZero();
 
-        listener.on(new CardCreatedEvent(UUID.randomUUID(), eur("10"), Instant.EPOCH));
+        listener.on(new CardCreatedEvent(UUID.randomUUID(), CardType.STANDARD, eur("10"), Instant.EPOCH));
 
         assertThat(meters.get("cards.created").counter().count()).isEqualTo(1);
     }

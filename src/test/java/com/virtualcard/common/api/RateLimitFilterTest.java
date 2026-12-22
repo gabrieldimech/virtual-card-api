@@ -16,6 +16,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.virtualcard.card.domain.Card;
 import com.virtualcard.card.domain.CardStatus;
+import com.virtualcard.card.domain.CardType;
 import com.virtualcard.card.service.CardService;
 import com.virtualcard.transaction.service.PaymentService;
 import com.virtualcard.transaction.service.TransactionHistoryService;
@@ -65,7 +66,7 @@ class RateLimitFilterTest {
         Instant now = Instant.parse("2026-01-01T10:00:00Z");
         when(cardService.getCard(any()))
                 .thenReturn(new Card(
-                        CARD_ID, "Test Cardholder", eur("10"), CardStatus.ACTIVE, now, now, now.plusSeconds(1)));
+                        CARD_ID, "Test Cardholder", CardType.STANDARD, eur("10"), CardStatus.ACTIVE, now, now, now.plusSeconds(1)));
     }
 
     @Test

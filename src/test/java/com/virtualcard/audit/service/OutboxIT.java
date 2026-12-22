@@ -12,6 +12,7 @@ import com.virtualcard.PostgresTestConfiguration;
 import com.virtualcard.audit.persistence.OutboxRepository;
 import com.virtualcard.card.domain.CardCreatedEvent;
 import com.virtualcard.card.domain.CardNotFoundException;
+import com.virtualcard.card.domain.CardType;
 import com.virtualcard.card.service.CardService;
 import com.virtualcard.card.service.CreateCardCommand;
 import com.virtualcard.jooq.tables.records.OutboxEventRecord;
@@ -78,7 +79,7 @@ class OutboxIT {
             assertThat(row.getCreatedAt()).isNotNull();
             assertThat(row.getPublishedAt()).isNull();
             // The exact fields: no cardholder name
-            assertPayload(row, "{\"cardId\":\"%s\",\"initialBalance\":100.50,\"currency\":\"EUR\"}".formatted(cardId));
+            assertPayload(row, "{\"cardId\":\"%s\",\"initialBalance\":100.50,\"currency\":\"EUR\",\"cardType\":\"STANDARD\"}".formatted(cardId));
         });
     }
 
@@ -174,7 +175,7 @@ class OutboxIT {
         UUID cardId = UUID.randomUUID();
 
         assertThatExceptionOfType(IllegalTransactionStateException.class)
-                .isThrownBy(() -> events.publishEvent(new CardCreatedEvent(cardId, eur("10"), Instant.EPOCH)));
+                .isThrownBy(() -> events.publishEvent(new CardCreatedEvent(cardId, CardType.STANDARD, eur("10"), Instant.EPOCH)));
 
         assertThat(outboxOf(cardId)).isEmpty();
     }
@@ -195,7 +196,7 @@ class OutboxIT {
     }
 
     private static CreateCardCommand command(String balance) {
-        return new CreateCardCommand("Test Cardholder", eur(balance));
+        return new CreateCardCommand("Test Cardholder", CardType.STANDARD, eur(balance));
     }
 
     private static String newKey() {

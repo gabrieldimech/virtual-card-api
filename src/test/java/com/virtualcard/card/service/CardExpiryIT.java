@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.virtualcard.PostgresTestConfiguration;
 import com.virtualcard.card.domain.Card;
 import com.virtualcard.card.domain.CardStatus;
+import com.virtualcard.card.domain.CardType;
 import com.virtualcard.card.persistence.CardRepository;
 import com.virtualcard.card.domain.DeclineReason;
 import com.virtualcard.transaction.domain.Transaction;
@@ -201,13 +202,13 @@ class CardExpiryIT {
 
     private UUID createCard() {
         return cardService
-                .createCard(new CreateCardCommand("Test Cardholder", eur("100.00")), newKey())
+                .createCard(new CreateCardCommand("Test Cardholder", CardType.STANDARD, eur("100.00")), newKey())
                 .id();
     }
 
     private UUID insertCard(CardStatus status, Instant expiresAt) {
         UUID id = UUID.randomUUID();
-        cards.insert(new Card(id, "Test Cardholder", eur("10"), status, CREATED, CREATED, expiresAt));
+        cards.insert(new Card(id, "Test Cardholder", CardType.STANDARD, eur("10"), status, CREATED, CREATED, expiresAt));
         return id;
     }
 

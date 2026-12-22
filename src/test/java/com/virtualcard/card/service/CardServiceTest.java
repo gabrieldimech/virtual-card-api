@@ -14,6 +14,7 @@ import com.virtualcard.card.domain.Card;
 import com.virtualcard.card.domain.CardCreatedEvent;
 import com.virtualcard.card.domain.CardNotFoundException;
 import com.virtualcard.card.domain.CardStatus;
+import com.virtualcard.card.domain.CardType;
 import com.virtualcard.card.domain.InvalidStatusTransitionException;
 import com.virtualcard.card.persistence.CardRepository;
 import com.virtualcard.idempotency.domain.IdempotentOperation;
@@ -72,12 +73,12 @@ class CardServiceTest {
         Card card = outcome.result();
         assertThat(card)
                 .isEqualTo(new Card(
-                        card.id(), "Test Cardholder", eur("100.00"), CardStatus.ACTIVE, NOW, NOW, EXPIRES));
+                        card.id(), "Test Cardholder", CardType.STANDARD, eur("100.00"), CardStatus.ACTIVE, NOW, NOW, EXPIRES));
         assertThat(outcome.responseStatus()).isEqualTo(201);
         assertThat(outcome.resourceId()).isEqualTo(card.id());
         verify(cards).insert(card);
         // The ledger records the initial balance from this event, in the same transaction
-        verify(events).publishEvent(new CardCreatedEvent(card.id(), eur("100.00"), NOW));
+        verify(events).publishEvent(new CardCreatedEvent(card.id(), CardType.STANDARD, eur("100.00"), NOW));
     }
 
     @Test
@@ -135,7 +136,7 @@ class CardServiceTest {
 
     @Test
     void changeStatusThrowsWhenTransitionIsNotAllowed() {
-        Card closed = new Card(UUID.randomUUID(), "Test Cardholder", eur("10"), CardStatus.CLOSED, NOW, NOW, EXPIRES);
+        Card closed = new Card(UUID.randomUUID(), "Test Cardholder", CardType.STANDARD, eur("10"), CardStatus.CLOSED, NOW, NOW, EXPIRES);
         when(cards.changeStatusIfAllowed(closed.id(), CardStatus.ACTIVE)).thenReturn(Optional.empty());
         when(cards.findById(closed.id())).thenReturn(Optional.of(closed));
 
@@ -174,11 +175,20 @@ class CardServiceTest {
         return requestHash.getValue();
     }
 
+    @Test
+    void singleUseCardMustBeFundedWhenCreated() {
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> new CreateCardCommand("Test Cardholder", CardType.SINGLE_USE, eur("0")))
+                .withMessage("a SINGLE_USE card needs an initial balance");
+        assertThat(new CreateCardCommand("Test Cardholder", CardType.STANDARD, eur("0")).type())
+                .isEqualTo(CardType.STANDARD);
+    }
+
     private static CreateCardCommand command(String name, String balance) {
-        return new CreateCardCommand(name, eur(balance));
+        return new CreateCardCommand(name, CardType.STANDARD, eur(balance));
     }
 
     private static Card card() {
-        return new Card(UUID.randomUUID(), "Test Cardholder", eur("10"), CardStatus.ACTIVE, NOW, NOW, EXPIRES);
+        return new Card(UUID.randomUUID(), "Test Cardholder", CardType.STANDARD, eur("10"), CardStatus.ACTIVE, NOW, NOW, EXPIRES);
     }
 }

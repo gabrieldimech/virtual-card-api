@@ -6,5 +6,7 @@ public enum DeclineReason {
     CARD_NOT_ACTIVE,
     CARD_EXPIRED,
     /** The payment is in another currency than the card. There are no exchange rates. */
-    CURRENCY_MISMATCH
+    CURRENCY_MISMATCH,
+    /** The card's type does not allow top-ups, such as a single-use card. */
+    TOP_UP_NOT_ALLOWED
 }

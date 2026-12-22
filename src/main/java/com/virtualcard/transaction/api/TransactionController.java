@@ -115,6 +115,7 @@ class TransactionController {
             case CARD_NOT_ACTIVE -> "The card is not active";
             case CARD_EXPIRED -> "The card has expired";
             case CURRENCY_MISMATCH -> "The payment is not in the card's currency";
+            case TOP_UP_NOT_ALLOWED -> "This type of card cannot be topped up";
         };
     }
 }

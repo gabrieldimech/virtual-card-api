@@ -78,6 +78,20 @@ Two techniques are used across these layers:
 | Only allowed status changes work, and closed is final | `CardTest.StatusChange.allowsTransition`, `CardTest.StatusChange.forbidsLeavingClosed`, `CardRepositoryIT.closedCardCannotBeReopened` |
 | An expired card is declined from the exact moment it expires | `CardExpiryIT.cardWorksUntilItExpiresAndIsDeclinedBeforeTheJobHasRun` |
 
+### Each card type follows its rules
+
+| Proof | Test |
+|---|---|
+| A standard card stays active after a spend and can be topped up | `CardTest.Types.standardCardStaysActiveAfterASpendAndCanBeToppedUp`, `CardRepositoryIT.standardCardStaysActiveAfterASpend` |
+| A single-use card is closed by the same statement as its spend | `CardTest.Types.singleUseCardSpendsOnceAndThenCloses`, `CardRepositoryIT.singleUseCardIsClosedByTheSameStatementAsItsSpend` |
+| Of 20 simultaneous spends on a single-use card, exactly one is approved | `PaymentServiceIT.singleUseCardApprovesExactlyOneOfManySimultaneousSpends` |
+| A single-use card cannot be topped up; the decline is recorded | `CardTest.Types.singleUseCardCannotBeToppedUp`, `CardRepositoryIT.singleUseCardCannotBeToppedUpAndADeclinedSpendLeavesItOpen`, `PaymentServiceIT.singleUseCardTopUpIsDeclinedAndRecorded` |
+| A single-use card must be funded when it is created | `CardServiceTest.singleUseCardMustBeFundedWhenCreated`, `CardControllerTest.createRejectsSingleUseCardWithoutFunds` |
+| Unknown types are refused by the API and the database | `CardControllerTest.createRejectsUnknownType`, `SchemaIT.cardTypeIsLimitedToTheKnownTypes` |
+| The same key for another card type is a conflict; cards stored before types existed are standard | `PaymentServiceIT.sameKeyForAnotherCardTypeConflicts`, `CardTest.Types.cardStoredWithoutATypeIsStandard` |
+| Each rule does what it says, and each type is the rules it lists | `CardRuleTest`, `CardTest.Types.eachTypeIsTheRulesItLists`, `CardTest.Types.aTypeAnswersWithItsRules` |
+| Over HTTP: top-up declined, one spend, then closed | `VirtualCardApiIT.singleUseCardPaysOnceThenCloses` |
+
 ### A card holds one currency, and payments in another are declined
 
 | Proof | Test |

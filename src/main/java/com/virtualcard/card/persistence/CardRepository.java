@@ -4,6 +4,7 @@ import static com.virtualcard.jooq.Tables.CARD;
 
 import com.virtualcard.card.domain.Card;
 import com.virtualcard.card.domain.CardStatus;
+import com.virtualcard.card.domain.CardType;
 import com.virtualcard.common.domain.CurrencyCode;
 import com.virtualcard.common.domain.Money;
 import com.virtualcard.jooq.tables.records.CardRecord;
@@ -11,11 +12,16 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Arrays;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Predicate;
+import java.util.stream.Collectors;
 import org.jooq.Condition;
 import org.jooq.DSLContext;
+import org.jooq.Field;
 import org.jooq.impl.DSL;
 import org.springframework.stereotype.Repository;
 
@@ -32,6 +38,7 @@ public class CardRepository {
         dsl.insertInto(CARD)
                 .set(CARD.ID, card.id())
                 .set(CARD.CARDHOLDER_NAME, card.cardholderName())
+                .set(CARD.TYPE, card.type().name())
                 .set(CARD.BALANCE, card.balance().amount())
                 .set(CARD.CURRENCY, card.currency().name())
                 .set(CARD.STATUS, card.status().name())
@@ -47,19 +54,23 @@ public class CardRepository {
 
     /**
      * Takes the amount from the card if it is ACTIVE, not expired, in the same currency and has enough funds. The
-     * check and the change are one statement, so concurrent debits cannot overdraw the card.
+     * check and the change are one statement, so concurrent debits cannot overdraw the card. The card type's rules
+     * are part of the same statement: it only matches types whose rules allow this spend, and sets the status they
+     * give after a spend, so a single-use card is closed by its spend and a second concurrent spend finds it CLOSED.
      *
-     * @return the new balance, or empty if the card is missing, not ACTIVE, expired, in another currency or short of
-     *     funds
+     * @return the new balance, or empty if the card is missing, not ACTIVE, expired, in another currency, refused by
+     *     its type or short of funds
      */
     public Optional<Money> debitIfAllowed(UUID id, Money amount, Instant now) {
         BigDecimal debit = amount.requirePositive().amount();
         return dsl.update(CARD)
                 .set(CARD.BALANCE, CARD.BALANCE.minus(debit))
+                .set(CARD.STATUS, statusAfterSpend())
                 .set(CARD.UPDATED_AT, DSL.currentOffsetDateTime())
                 .where(CARD.ID.eq(id))
                 .and(isUsable(now))
                 .and(CARD.CURRENCY.eq(amount.currency().name()))
+                .and(CARD.TYPE.notIn(typesWhere(type -> type.declinesSpend(amount).isPresent())))
                 .and(CARD.BALANCE.ge(debit))
                 .returning(CARD.BALANCE, CARD.CURRENCY)
                 .fetchOptional()
@@ -67,9 +78,11 @@ public class CardRepository {
     }
 
     /**
-     * Adds the amount to the card if it is ACTIVE, not expired and in the same currency.
+     * Adds the amount to the card if it is ACTIVE, not expired, in the same currency and of a type whose rules
+     * allow this top-up.
      *
-     * @return the new balance, or empty if the card is missing, not ACTIVE, expired or in another currency
+     * @return the new balance, or empty if the card is missing, not ACTIVE, expired, in another currency or refused
+     *     by its type
      */
     public Optional<Money> creditIfAllowed(UUID id, Money amount, Instant now) {
         BigDecimal credit = amount.requirePositive().amount();
@@ -79,9 +92,39 @@ public class CardRepository {
                 .where(CARD.ID.eq(id))
                 .and(isUsable(now))
                 .and(CARD.CURRENCY.eq(amount.currency().name()))
+                .and(CARD.TYPE.notIn(typesWhere(type -> type.declinesTopUp(amount).isPresent())))
                 .returning(CARD.BALANCE, CARD.CURRENCY)
                 .fetchOptional()
                 .map(CardRepository::balanceOf);
+    }
+
+    /**
+     * The names of the card types for which the predicate holds. The rules are evaluated here, in Java, for every
+     * type, and the UPDATE filters on the type column, so the SQL always follows {@link CardType}.
+     */
+    private static List<String> typesWhere(Predicate<CardType> property) {
+        return Arrays.stream(CardType.values())
+                .filter(property)
+                .map(CardType::name)
+                .toList();
+    }
+
+    /**
+     * The status an ACTIVE card has after an approved spend, by type: {@code CASE WHEN type IN (...) THEN 'CLOSED'
+     * ... ELSE status END}. Types whose rules keep the card ACTIVE leave the status as it is.
+     */
+    private static Field<String> statusAfterSpend() {
+        Map<CardStatus, List<String>> typesByStatus = Arrays.stream(CardType.values())
+                .filter(type -> type.statusAfterSpend(CardStatus.ACTIVE) != CardStatus.ACTIVE)
+                .collect(Collectors.groupingBy(
+                        type -> type.statusAfterSpend(CardStatus.ACTIVE),
+                        () -> new EnumMap<>(CardStatus.class),
+                        Collectors.mapping(CardType::name, Collectors.toList())));
+        Field<String> status = CARD.STATUS;
+        for (Map.Entry<CardStatus, List<String>> entry : typesByStatus.entrySet()) {
+            status = DSL.when(CARD.TYPE.in(entry.getValue()), entry.getKey().name()).otherwise(status);
+        }
+        return status;
     }
 
     /**
@@ -145,6 +188,7 @@ public class CardRepository {
         return new Card(
                 row.getId(),
                 row.getCardholderName(),
+                CardType.valueOf(row.getType()),
                 balanceOf(row),
                 CardStatus.valueOf(row.getStatus()),
                 row.getCreatedAt().toInstant(),

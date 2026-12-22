@@ -127,7 +127,7 @@ Errors use the RFC 9457 problem format:
 | 400 | Invalid request, unsupported currency or missing `Idempotency-Key` |
 | 404 | Unknown card |
 | 409 | Key already used for a different request, or status change not allowed |
-| 422 | Payment declined: `INSUFFICIENT_FUNDS`, `CARD_NOT_ACTIVE`, `CARD_EXPIRED` or `CURRENCY_MISMATCH` |
+| 422 | Payment declined: `INSUFFICIENT_FUNDS`, `CARD_NOT_ACTIVE`, `CARD_EXPIRED`, `CURRENCY_MISMATCH` or `TOP_UP_NOT_ALLOWED` |
 | 413 | Request body over 16 KB |
 | 429 | Too many requests; `Retry-After` says how many seconds to wait |
 
@@ -162,6 +162,44 @@ The limits are under `virtual-card.rate-limit` in `application.yml`.
 - **In production,** limits should be tied to authenticated clients. IP addresses are a weak identity: many users can share one, an attacker can use many, and a service that trusts `X-Forwarded-For` from anyone lets a caller pick a new address for every request.
 
 These limits protect against clients that overuse the API. They do not stop a distributed or network-level attack, which has to be handled in front of the application. Request bodies are also limited to 16 KB, and slow or idle connections are closed.
+
+## Card types
+
+A card is created as a `STANDARD` card unless the request names another `type`:
+
+| Type | Behaviour |
+|---|---|
+| `STANDARD` | Any number of spends and top-ups until it expires or is closed |
+| `SINGLE_USE` | Must be created with funds and cannot be topped up (`TOP_UP_NOT_ALLOWED`). Its first approved spend also closes it; any remainder stays on the closed card |
+
+```bash
+curl -i http://localhost:8080/api/v1/cards \
+  -H 'Content-Type: application/json' -H "Idempotency-Key: $(uuidgen)" \
+  -d '{"cardholderName": "Jane Doe", "initialBalance": 25.00, "type": "SINGLE_USE"}'
+```
+
+A single-use card is closed by the same statement that takes the money, so two simultaneous spends cannot both be approved: the second waits for the first, then finds the card `CLOSED`. `PaymentServiceIT.singleUseCardApprovesExactlyOneOfManySimultaneousSpends` sends 20 at once. The spend is audited like any other, but the close is not a separate event, as with other status changes.
+
+**How types and rules fit together.** A type is a name for a list of rules. Each rule is one small class in `CardRule`, and overrides only the hooks it needs:
+
+| Hook on `CardRule` | Default | Used by |
+|---|---|---|
+| `declinesSpend(amount)` | allows | `Card.debit`, and the spend UPDATE, which does not match types whose rules decline it |
+| `declinesTopUp(amount)` | allows | `Card.credit`, and the top-up UPDATE, in the same way |
+| `statusAfterSpend(status)` | unchanged | `Card.statusAfterSpend`, and the spend UPDATE, which sets that status in the same statement |
+| `requiresInitialBalance()` | no | Card creation, which rejects such a card without funds with a 400 |
+
+| Type | Rules |
+|---|---|
+| `STANDARD` | none |
+| `SINGLE_USE` | `NoTopUps`, `ClosesAfterSpend` |
+
+A hook sees the payment, never the card. So `CardRepository` evaluates the rules in Java for every type before the UPDATE runs, and filters on the type column: `type NOT IN (types whose rules decline this payment)`, and `CASE WHEN type IN (...) THEN 'CLOSED' ELSE status END`. The rules and the balance check stay one statement, and the SQL cannot drift from the Java. Payment code never checks for a specific type.
+
+- **A type made of existing rules,** such as a gift card that cannot be topped up but can be spent many times (`NoTopUps` alone), is one new constant listing its rules, and its name added to the `ck_card_type` constraint in a new migration. Nothing else changes.
+- **A new rule that depends only on the payment,** such as a cap on each spend, is one new `CardRule` record, a decline reason, and tests. Any type can then list it, and the SQL follows without changes.
+- **A rule that needs data stored for each card,** such as a card locked to one merchant, does not fit the hooks, because the answer differs between cards of the same type. It needs the merchant on each spend, a column for the allowed merchant, its own condition in the spend UPDATE, and a decline reason such as `MERCHANT_NOT_ALLOWED`. Real issuers keep such per-card controls apart from the card product, and so would this API.
+- **Rules that add up over time,** such as a monthly limit, need a counter updated in the same statement, so they need their own design for concurrency.
 
 ## Card expiry
 
@@ -337,7 +375,8 @@ A polling publisher was chosen over change data capture. Debezium can read the s
 - **`PENDING`** exists in the model, as the brief asks, but nothing creates it yet. It is reserved for payments that are authorised first and captured later.
 - **Errors** use Spring's `ProblemDetail` with a stable `type`, so clients do not have to parse messages.
 - **Expiry** is checked by each payment, so it does not depend on when the expiry job runs.
-- **An initial balance of zero** is allowed. It creates no ledger row, because ledger amounts are always positive.
+- **An initial balance of zero** is allowed for a `STANDARD` card. It creates no ledger row, because ledger amounts are always positive.
+- **Card types** are an enum, each constant a list of `CardRule`s, rather than a class per type. A class per type would put the behaviour in methods that only run in Java, after the card is read, but the rules must be part of the conditional UPDATE. With a rule per class, a rule is written once and shared, and types stay plain names that map onto a column. Rules see only the payment, which is what lets the SQL be built from them; rules that need per-card data would get their own columns and conditions.
 
 ## Scaling
 
@@ -402,7 +441,7 @@ With more time, roughly in this order:
 5. Kafka as a separate health indicator and a metric for the age of the oldest unpublished event. Today an outage only shows in the logs.
 6. A 503 with `Retry-After` when the database is overloaded, instead of a general 500.
 7. A build pipeline, a container image, tracing, dashboards and alerts.
-8. Product features: exchange rates for payments in another currency than the card's, spending limits per card or period, refunds, and authorise and capture.
+8. Product features: more card types such as merchant-locked cards, exchange rates for payments in another currency than the card's, spending limits per card or period, refunds, and authorise and capture.
 
 ## Learning strategy
 

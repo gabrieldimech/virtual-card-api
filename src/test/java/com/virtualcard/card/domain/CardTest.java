@@ -52,7 +52,7 @@ class CardTest {
         @ValueSource(strings = {"", "   "})
         void rejectsBlankCardholderName(String name) {
             assertThatIllegalArgumentException()
-                    .isThrownBy(() -> new Card(ID, name, eur("10"), ACTIVE, CREATED, CREATED, EXPIRES))
+                    .isThrownBy(() -> new Card(ID, name, CardType.STANDARD, eur("10"), ACTIVE, CREATED, CREATED, EXPIRES))
                     .withMessageContaining("cardholderName");
         }
     }
@@ -111,7 +111,7 @@ class CardTest {
         @Test
         void approvesInTheCardsOwnCurrency() {
             Card usd = new Card(
-                    ID, "Test Cardholder", Money.of("100.00", CurrencyCode.USD), ACTIVE, CREATED, CREATED, EXPIRES);
+                    ID, "Test Cardholder", CardType.STANDARD, Money.of("100.00", CurrencyCode.USD), ACTIVE, CREATED, CREATED, EXPIRES);
 
             assertThat(usd.currency()).isEqualTo(CurrencyCode.USD);
             assertThat(usd.debit(Money.of("30.00", CurrencyCode.USD), LATER))
@@ -181,7 +181,7 @@ class CardTest {
         void allowsTransition(CardStatus from, CardStatus to) {
             assertThat(from.canTransitionTo(to)).isTrue();
             assertThat(card("100.00", from).changeStatus(to, LATER))
-                    .isEqualTo(new Card(ID, "Test Cardholder", eur("100.00"), to, CREATED, LATER, EXPIRES));
+                    .isEqualTo(new Card(ID, "Test Cardholder", CardType.STANDARD, eur("100.00"), to, CREATED, LATER, EXPIRES));
         }
 
         @ParameterizedTest
@@ -212,6 +212,68 @@ class CardTest {
         assertThatNullPointerException().isThrownBy(() -> operation.apply(null));
     }
 
+    @Nested
+    class Types {
+
+        @Test
+        void standardCardStaysActiveAfterASpendAndCanBeToppedUp() {
+            Card card = card("100.00", ACTIVE);
+
+            assertThat(card.type()).isEqualTo(CardType.STANDARD);
+            assertThat(card.statusAfterSpend()).isEqualTo(ACTIVE);
+            assertThat(card.credit(eur("1"), LATER)).isEqualTo(approved("101.00"));
+        }
+
+        @Test
+        void singleUseCardSpendsOnceAndThenCloses() {
+            Card card = singleUse("100.00", ACTIVE);
+
+            assertThat(card.debit(eur("30"), LATER)).isEqualTo(approved("70.00"));
+            assertThat(card.statusAfterSpend()).isEqualTo(CLOSED);
+        }
+
+        @Test
+        void singleUseCardCannotBeToppedUp() {
+            assertThat(singleUse("100.00", ACTIVE).credit(eur("1"), LATER))
+                    .isEqualTo(new Declined(DeclineReason.TOP_UP_NOT_ALLOWED));
+        }
+
+        @Test
+        void inactiveSingleUseCardIsReportedAsNotActive() {
+            assertThat(singleUse("70.00", CLOSED).debit(eur("1"), LATER)).isEqualTo(new Declined(CARD_NOT_ACTIVE));
+            assertThat(singleUse("70.00", CLOSED).credit(eur("1"), LATER)).isEqualTo(new Declined(CARD_NOT_ACTIVE));
+        }
+
+        @Test
+        void cardStoredWithoutATypeIsStandard() {
+            assertThat(new Card(ID, "Test Cardholder", null, eur("1"), ACTIVE, CREATED, CREATED, EXPIRES).type())
+                    .isEqualTo(CardType.STANDARD);
+        }
+
+        @Test
+        void eachTypeIsTheRulesItLists() {
+            assertThat(CardType.STANDARD.rules()).isEmpty();
+            assertThat(CardType.SINGLE_USE.rules())
+                    .containsExactly(new CardRule.NoTopUps(), new CardRule.ClosesAfterSpend());
+        }
+
+        @Test
+        void aTypeAnswersWithItsRules() {
+            assertThat(CardType.STANDARD.declinesTopUp(eur("1"))).isEmpty();
+            assertThat(CardType.STANDARD.declinesSpend(eur("1"))).isEmpty();
+            assertThat(CardType.STANDARD.statusAfterSpend(ACTIVE)).isEqualTo(ACTIVE);
+            assertThat(CardType.STANDARD.requiresInitialBalance()).isFalse();
+            assertThat(CardType.SINGLE_USE.declinesTopUp(eur("1"))).contains(DeclineReason.TOP_UP_NOT_ALLOWED);
+            assertThat(CardType.SINGLE_USE.declinesSpend(eur("1"))).isEmpty();
+            assertThat(CardType.SINGLE_USE.statusAfterSpend(ACTIVE)).isEqualTo(CLOSED);
+            assertThat(CardType.SINGLE_USE.requiresInitialBalance()).isTrue();
+        }
+    }
+
+    private static Card singleUse(String balance, CardStatus status) {
+        return new Card(ID, "Test Cardholder", CardType.SINGLE_USE, eur(balance), status, CREATED, CREATED, EXPIRES);
+    }
+
     private static Money eur(String amount) {
         return Money.of(amount, CurrencyCode.EUR);
     }
@@ -221,6 +283,6 @@ class CardTest {
     }
 
     private static Card card(String balance, CardStatus status) {
-        return new Card(ID, "Test Cardholder", eur(balance), status, CREATED, CREATED, EXPIRES);
+        return new Card(ID, "Test Cardholder", CardType.STANDARD, eur(balance), status, CREATED, CREATED, EXPIRES);
     }
 }

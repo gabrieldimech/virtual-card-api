@@ -4,6 +4,7 @@ import com.virtualcard.card.domain.Card;
 import com.virtualcard.card.domain.CardCreatedEvent;
 import com.virtualcard.card.domain.CardNotFoundException;
 import com.virtualcard.card.domain.CardStatus;
+import com.virtualcard.card.domain.CardType;
 import com.virtualcard.card.domain.InvalidStatusTransitionException;
 import com.virtualcard.card.persistence.CardRepository;
 import com.virtualcard.idempotency.domain.IdempotentOperation;
@@ -53,8 +54,14 @@ public class CardService {
      *     request
      */
     public Card createCard(CreateCardCommand command, String idempotencyKey) {
-        String requestHash =
-                RequestHash.of(IdempotentOperation.CREATE_CARD, command.initialBalance(), command.cardholderName());
+        // STANDARD is left out, so requests stored before cards had a type still match their replays
+        String requestHash = command.type() == CardType.STANDARD
+                ? RequestHash.of(IdempotentOperation.CREATE_CARD, command.initialBalance(), command.cardholderName())
+                : RequestHash.of(
+                        IdempotentOperation.CREATE_CARD,
+                        command.initialBalance(),
+                        command.cardholderName(),
+                        command.type().name());
         return idempotency.execute(
                 idempotencyKey, IdempotentOperation.CREATE_CARD, requestHash, Card.class, () -> insertCard(command));
     }
@@ -88,13 +95,14 @@ public class CardService {
         Card card = new Card(
                 UUID.randomUUID(),
                 command.cardholderName(),
+                command.type(),
                 command.initialBalance(),
                 CardStatus.ACTIVE,
                 now,
                 now,
                 expiresAt);
         cards.insert(card);
-        events.publishEvent(new CardCreatedEvent(card.id(), card.balance(), now));
+        events.publishEvent(new CardCreatedEvent(card.id(), card.type(), card.balance(), now));
         return new IdempotentOutcome<>(card, CREATED, card.id());
     }
 }

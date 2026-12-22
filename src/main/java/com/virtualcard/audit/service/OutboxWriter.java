@@ -43,7 +43,8 @@ public class OutboxWriter {
         write("CardCreated", event.cardId(), new CardCreatedPayload(
                         event.cardId(),
                         event.initialBalance().amount(),
-                        event.initialBalance().currency().name()));
+                        event.initialBalance().currency().name(),
+                        event.type().name()));
     }
 
     @EventListener

@@ -9,6 +9,7 @@ import static org.mockito.Mockito.when;
 import com.virtualcard.card.domain.Card;
 import com.virtualcard.card.domain.CardNotFoundException;
 import com.virtualcard.card.domain.CardStatus;
+import com.virtualcard.card.domain.CardType;
 import com.virtualcard.card.persistence.CardRepository;
 import com.virtualcard.transaction.domain.Transaction;
 import com.virtualcard.transaction.domain.TransactionStatus;
@@ -45,7 +46,7 @@ class TransactionHistoryServiceTest {
     @Test
     void returnsTheRequestedPage() {
         Card card = new Card(
-                UUID.randomUUID(), "Test Cardholder", eur("10"), CardStatus.ACTIVE, NOW, NOW, NOW.plusSeconds(60));
+                UUID.randomUUID(), "Test Cardholder", CardType.STANDARD, eur("10"), CardStatus.ACTIVE, NOW, NOW, NOW.plusSeconds(60));
         Transaction transaction = new Transaction(
                 UUID.randomUUID(),
                 card.id(),

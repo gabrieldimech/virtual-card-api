@@ -15,6 +15,7 @@ import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException
 import com.virtualcard.PersistenceSlice;
 import com.virtualcard.card.domain.Card;
 import com.virtualcard.card.domain.CardStatus;
+import com.virtualcard.card.domain.CardType;
 import com.virtualcard.card.persistence.CardRepository;
 import com.virtualcard.card.domain.DeclineReason;
 import com.virtualcard.transaction.domain.Transaction;
@@ -142,7 +143,7 @@ class TransactionRepositoryIT {
     @Test
     void sumIsInTheCardsCurrency() {
         UUID dollarCard = UUID.randomUUID();
-        cards.insert(new Card(dollarCard, "Test Cardholder", usd("0.00"), CardStatus.ACTIVE, START, START,
+        cards.insert(new Card(dollarCard, "Test Cardholder", CardType.STANDARD, usd("0.00"), CardStatus.ACTIVE, START, START,
                 Instant.parse("2029-01-01T10:00:00Z")));
 
         assertThat(transactions.sumSuccessfulByCard(dollarCard)).isEqualTo(usd("0.00"));
@@ -171,7 +172,7 @@ class TransactionRepositoryIT {
         UUID id = UUID.randomUUID();
         Instant expires = Instant.parse("2029-01-01T10:00:00Z");
         cards.insert(new Card(
-                id, "Test Cardholder", eur("100.00"), CardStatus.ACTIVE, START, START, expires));
+                id, "Test Cardholder", CardType.STANDARD, eur("100.00"), CardStatus.ACTIVE, START, START, expires));
         return id;
     }
 

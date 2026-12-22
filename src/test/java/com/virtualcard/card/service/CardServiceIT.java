@@ -10,6 +10,7 @@ import com.virtualcard.PostgresTestConfiguration;
 import com.virtualcard.card.domain.Card;
 import com.virtualcard.card.domain.CardNotFoundException;
 import com.virtualcard.card.domain.CardStatus;
+import com.virtualcard.card.domain.CardType;
 import com.virtualcard.card.persistence.CardRepository;
 import com.virtualcard.idempotency.domain.IdempotencyConflictException;
 import com.virtualcard.idempotency.domain.IdempotencyRecord;
@@ -187,7 +188,7 @@ class CardServiceIT {
     }
 
     private CreateCardCommand command(String balance) {
-        return new CreateCardCommand(name, eur(balance));
+        return new CreateCardCommand(name, CardType.STANDARD, eur(balance));
     }
 
     private int cardCount() {

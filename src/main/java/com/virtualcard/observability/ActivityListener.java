@@ -37,8 +37,9 @@ class ActivityListener {
     void on(CardCreatedEvent event) {
         cardsCreated.increment();
         log.info(
-                "Card created: cardId={} initialBalance={} currency={}",
+                "Card created: cardId={} type={} initialBalance={} currency={}",
                 event.cardId(),
+                event.type(),
                 event.initialBalance().amount(),
                 event.initialBalance().currency());
     }

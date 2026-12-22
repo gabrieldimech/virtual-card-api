@@ -10,6 +10,7 @@ import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException
 import com.virtualcard.PersistenceSlice;
 import com.virtualcard.card.domain.Card;
 import com.virtualcard.card.domain.CardStatus;
+import com.virtualcard.card.domain.CardType;
 import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -96,8 +97,47 @@ class CardRepositoryIT {
     }
 
     @Test
+    void singleUseCardIsClosedByTheSameStatementAsItsSpend() {
+        Card card = singleUse("100.00");
+
+        assertThat(cards.debitIfAllowed(card.id(), eur("30.00"), CREATED)).contains(eur("70.00"));
+
+        Card spent = cards.findById(card.id()).orElseThrow();
+        assertThat(spent.type()).isEqualTo(CardType.SINGLE_USE);
+        assertThat(spent.status()).isEqualTo(CardStatus.CLOSED);
+        assertThat(spent.balance()).isEqualTo(eur("70.00"));
+        assertThat(cards.debitIfAllowed(card.id(), eur("1.00"), CREATED)).isEmpty();
+    }
+
+    @Test
+    void singleUseCardCannotBeToppedUpAndADeclinedSpendLeavesItOpen() {
+        Card card = singleUse("10.00");
+
+        assertThat(cards.creditIfAllowed(card.id(), eur("1.00"), CREATED)).isEmpty();
+        assertThat(cards.debitIfAllowed(card.id(), eur("10.01"), CREATED)).isEmpty();
+
+        assertThat(cards.findById(card.id())).contains(card);
+    }
+
+    @Test
+    void standardCardStaysActiveAfterASpend() {
+        Card card = insert("100.00", ACTIVE);
+
+        cards.debitIfAllowed(card.id(), eur("100.00"), CREATED);
+
+        assertThat(cards.findById(card.id()).orElseThrow().status()).isEqualTo(ACTIVE);
+    }
+
+    private Card singleUse(String balance) {
+        Card card = new Card(
+                UUID.randomUUID(), "Test Cardholder", CardType.SINGLE_USE, eur(balance), ACTIVE, CREATED, CREATED, EXPIRES);
+        cards.insert(card);
+        return card;
+    }
+
+    @Test
     void storesAndReturnsTheCardsCurrency() {
-        Card card = new Card(UUID.randomUUID(), "Test Cardholder", usd("100.00"), ACTIVE, CREATED, CREATED, EXPIRES);
+        Card card = new Card(UUID.randomUUID(), "Test Cardholder", CardType.STANDARD, usd("100.00"), ACTIVE, CREATED, CREATED, EXPIRES);
         cards.insert(card);
 
         assertThat(cards.findById(card.id())).contains(card);
@@ -205,6 +245,6 @@ class CardRepositoryIT {
     }
 
     private static Card card(String balance, CardStatus status) {
-        return new Card(UUID.randomUUID(), "Test Cardholder", eur(balance), status, CREATED, CREATED, EXPIRES);
+        return new Card(UUID.randomUUID(), "Test Cardholder", CardType.STANDARD, eur(balance), status, CREATED, CREATED, EXPIRES);
     }
 }

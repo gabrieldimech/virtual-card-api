@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import com.virtualcard.PostgresTestConfiguration;
 import com.virtualcard.card.domain.Card;
 import com.virtualcard.card.domain.CardNotFoundException;
+import com.virtualcard.card.domain.CardType;
 import com.virtualcard.card.service.CardService;
 import com.virtualcard.card.service.CreateCardCommand;
 import com.virtualcard.transaction.domain.Transaction;
@@ -35,7 +36,7 @@ class TransactionHistoryServiceIT {
     @Test
     void listsTransactionsInPagesNewestFirst() {
         Card card = cardService.createCard(
-                new CreateCardCommand("Cardholder " + UUID.randomUUID(), eur("100.00")),
+                new CreateCardCommand("Cardholder " + UUID.randomUUID(), CardType.STANDARD, eur("100.00")),
                 UUID.randomUUID().toString());
         Transaction topUp = new Transaction(
                 UUID.randomUUID(),

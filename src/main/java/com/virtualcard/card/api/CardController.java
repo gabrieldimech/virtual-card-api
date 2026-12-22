@@ -42,7 +42,9 @@ class CardController {
             @Valid @RequestBody CreateCardRequest request) {
         Card card = cardService.createCard(
                 new CreateCardCommand(
-                        request.cardholderName(), new Money(request.initialBalance(), request.currency())), idempotencyKey);
+                        request.cardholderName(),
+                        request.type(),
+                        new Money(request.initialBalance(), request.currency())), idempotencyKey);
         return ResponseEntity.created(URI.create("/api/v1/cards/" + card.id())).body(CardResponse.from(card));
     }
 

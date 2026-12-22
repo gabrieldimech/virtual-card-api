@@ -18,6 +18,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.virtualcard.card.domain.Card;
 import com.virtualcard.card.domain.CardNotFoundException;
 import com.virtualcard.card.domain.CardStatus;
+import com.virtualcard.card.domain.CardType;
 import com.virtualcard.card.domain.InvalidStatusTransitionException;
 import com.virtualcard.card.service.CardService;
 import com.virtualcard.card.service.CreateCardCommand;
@@ -53,7 +54,7 @@ class CardControllerTest {
 
     @Test
     void createReturns201WithLocation() throws Exception {
-        when(cardService.createCard(new CreateCardCommand("Test Cardholder", eur("100.50")), "key-1"))
+        when(cardService.createCard(new CreateCardCommand("Test Cardholder", CardType.STANDARD, eur("100.50")), "key-1"))
                 .thenReturn(card(CardStatus.ACTIVE));
 
         mvc.perform(create(VALID_BODY))
@@ -63,6 +64,7 @@ class CardControllerTest {
                 .andExpect(jsonPath("$.cardholderName").value("Test Cardholder"))
                 .andExpect(jsonPath("$.balance").value(100.50))
                 .andExpect(jsonPath("$.currency").value("EUR"))
+                .andExpect(jsonPath("$.type").value("STANDARD"))
                 .andExpect(jsonPath("$.status").value("ACTIVE"))
                 .andExpect(jsonPath("$.createdAt").value("2026-01-01T10:00:00Z"))
                 .andExpect(jsonPath("$.expiresAt").value("2029-01-01T10:00:00Z"));
@@ -70,13 +72,43 @@ class CardControllerTest {
 
     @Test
     void createInTheRequestedCurrency() throws Exception {
-        when(cardService.createCard(new CreateCardCommand("Test Cardholder", usd("100.50")), "key-1"))
+        when(cardService.createCard(new CreateCardCommand("Test Cardholder", CardType.STANDARD, usd("100.50")), "key-1"))
                 .thenReturn(card(CardStatus.ACTIVE));
 
         mvc.perform(create("{\"cardholderName\":\"Test Cardholder\",\"initialBalance\":100.50,\"currency\":\"USD\"}"))
                 .andExpect(status().isCreated());
 
-        verify(cardService).createCard(new CreateCardCommand("Test Cardholder", usd("100.50")), "key-1");
+        verify(cardService).createCard(new CreateCardCommand("Test Cardholder", CardType.STANDARD, usd("100.50")), "key-1");
+    }
+
+    @Test
+    void createSingleUseCard() throws Exception {
+        CreateCardCommand command = new CreateCardCommand("Test Cardholder", CardType.SINGLE_USE, eur("25.00"));
+        when(cardService.createCard(command, "key-1")).thenReturn(card(CardStatus.ACTIVE));
+
+        mvc.perform(create("{\"cardholderName\":\"Test Cardholder\",\"initialBalance\":25,\"type\":\"SINGLE_USE\"}"))
+                .andExpect(status().isCreated());
+
+        verify(cardService).createCard(command, "key-1");
+    }
+
+    @Test
+    void createRejectsSingleUseCardWithoutFunds() throws Exception {
+        mvc.perform(create("{\"cardholderName\":\"A\",\"initialBalance\":0,\"type\":\"SINGLE_USE\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors[*].message", hasItem("must be greater than 0 for this card type")));
+
+        verifyNoInteractions(cardService);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"GIFT", "single_use", ""})
+    void createRejectsUnknownType(String type) throws Exception {
+        mvc.perform(create("{\"cardholderName\":\"A\",\"initialBalance\":1,\"type\":\"" + type + "\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
+
+        verifyNoInteractions(cardService);
     }
 
     @ParameterizedTest
@@ -254,6 +286,6 @@ class CardControllerTest {
     }
 
     private static Card card(CardStatus status) {
-        return new Card(ID, "Test Cardholder", eur("100.50"), status, NOW, NOW, Instant.parse("2029-01-01T10:00:00Z"));
+        return new Card(ID, "Test Cardholder", CardType.STANDARD, eur("100.50"), status, NOW, NOW, Instant.parse("2029-01-01T10:00:00Z"));
     }
 }

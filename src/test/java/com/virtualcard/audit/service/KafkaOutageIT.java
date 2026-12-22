@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import com.virtualcard.PostgresTestConfiguration;
+import com.virtualcard.card.domain.CardType;
 import com.virtualcard.card.service.CardService;
 import com.virtualcard.card.service.CreateCardCommand;
 import com.virtualcard.transaction.service.PaymentResult;
@@ -92,7 +93,7 @@ class KafkaOutageIT {
         // Kafka has never been up
         assertReady();
         UUID cardId = cards.createCard(
-                        new CreateCardCommand("Test Cardholder", eur("100.00")), newKey())
+                        new CreateCardCommand("Test Cardholder", CardType.STANDARD, eur("100.00")), newKey())
                 .id();
         assertSpendSucceeds(cardId, "90.00");
         awaitFailures(output, 1);

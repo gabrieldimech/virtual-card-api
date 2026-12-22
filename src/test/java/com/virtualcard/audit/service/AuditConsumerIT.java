@@ -12,6 +12,7 @@ import static org.mockito.Mockito.verify;
 import com.virtualcard.PostgresTestConfiguration;
 import com.virtualcard.audit.domain.AuditEntry;
 import com.virtualcard.audit.persistence.AuditLogRepository;
+import com.virtualcard.card.domain.CardType;
 import com.virtualcard.card.service.CardService;
 import com.virtualcard.card.service.CreateCardCommand;
 import com.virtualcard.jooq.tables.records.AuditLogRecord;
@@ -76,7 +77,7 @@ class AuditConsumerIT {
     @Test
     void cardAndPaymentEndUpInTheAuditLog() {
         UUID card = cards.createCard(
-                        new CreateCardCommand("Test Cardholder", eur("100.50")), newKey())
+                        new CreateCardCommand("Test Cardholder", CardType.STANDARD, eur("100.50")), newKey())
                 .id();
         payments.spend(card, eur("1000.00"), newKey());
 
