@@ -10,6 +10,7 @@ import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 import java.math.BigDecimal;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class MoneyTest {
@@ -28,9 +29,31 @@ class MoneyTest {
         assertThat(Money.of("10.00", EUR)).isNotEqualTo(Money.of("10.00", USD));
     }
 
+    @ParameterizedTest
+    @CsvSource({"10.5, 10.50", "10.5500, 10.55", "1E+3, 1000.00", "0, 0.00", "-1, -1.00"})
+    void keepsTheValueWithTwoDecimalPlaces(String amount, String expected) {
+        assertThat(Money.of(amount, EUR).amount()).isEqualTo(new BigDecimal(expected));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"0.001", "10.005", "-0.001"})
+    void rejectsMoreThanTwoDecimalPlacesInsteadOfRounding(String amount) {
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> Money.of(amount, EUR))
+                .withMessageContaining("decimal places");
+    }
+
     @Test
-    void rejectsMoreThanTwoDecimalPlaces() {
-        assertThatIllegalArgumentException().isThrownBy(() -> Money.of("0.001", EUR));
+    void requirePositiveAcceptsTheSmallestAmount() {
+        assertThat(Money.of("0.01", EUR).requirePositive()).isEqualTo(Money.of("0.01", EUR));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"0", "0.00", "-0.01", "-100"})
+    void requirePositiveRejectsAmountsThatAreNotPositive(String amount) {
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> Money.of(amount, EUR).requirePositive())
+                .withMessageContaining("greater than zero");
     }
 
     @Test

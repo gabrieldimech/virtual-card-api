@@ -78,12 +78,15 @@ management:
         http.server.requests: 10s
         card.transaction.duration: 10s
 
-# Largest amount accepted in one request
 virtual-card:
+  # Largest amount accepted in one request
   limits:
     max-initial-balance: 10000.00
     max-spend: 10000.00
     max-top-up: 10000.00
+  history:
+    default-page-size: 20
+    max-page-size: 100
   max-request-size: 16KB
   rate-limit:
     # A client is an API key (X-Api-Key), or an IP address if it sends none
@@ -116,8 +119,14 @@ audit:
     partitions: 3
     poll-interval: 500ms
     batch-size: 100
+    # Publisher: wait after a failed send, doubled each time
     initial-backoff: 1s
     max-backoff: 1m
+    # Audit consumer: retries before a message goes to the dead-letter topic, about two minutes in all
+    consumer-retry:
+      initial-backoff: 1s
+      max-backoff: 30s
+      max-attempts: 8
 
 ---
 # JSON logs everywhere except local development. The request id is a field of its own.

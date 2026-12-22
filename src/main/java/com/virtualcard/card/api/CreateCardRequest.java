@@ -19,7 +19,7 @@ record CreateCardRequest(
         CurrencyCode currency,
         CardType type) {
 
-    /** Without a currency a card holds euros, and without a type it is STANDARD, as before both were added. */
+    /** Without a currency a card holds euros, and without a type it is STANDARD. */
     CreateCardRequest {
         if (currency == null) {
             currency = CurrencyCode.EUR;

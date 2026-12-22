@@ -220,7 +220,7 @@ class CardTest {
             Card card = card("100.00", ACTIVE);
 
             assertThat(card.type()).isEqualTo(CardType.STANDARD);
-            assertThat(card.statusAfterSpend()).isEqualTo(ACTIVE);
+            assertThat(card.type().statusAfterSpend(card.status())).isEqualTo(ACTIVE);
             assertThat(card.credit(eur("1"), LATER)).isEqualTo(approved("101.00"));
         }
 
@@ -229,7 +229,7 @@ class CardTest {
             Card card = singleUse("100.00", ACTIVE);
 
             assertThat(card.debit(eur("30"), LATER)).isEqualTo(approved("70.00"));
-            assertThat(card.statusAfterSpend()).isEqualTo(CLOSED);
+            assertThat(card.type().statusAfterSpend(card.status())).isEqualTo(CLOSED);
         }
 
         @Test
@@ -245,16 +245,12 @@ class CardTest {
         }
 
         @Test
-        void cardStoredWithoutATypeIsStandard() {
-            assertThat(new Card(ID, "Test Cardholder", null, eur("1"), ACTIVE, CREATED, CREATED, EXPIRES).type())
-                    .isEqualTo(CardType.STANDARD);
-        }
-
-        @Test
-        void eachTypeIsTheRulesItLists() {
-            assertThat(CardType.STANDARD.rules()).isEmpty();
-            assertThat(CardType.SINGLE_USE.rules())
-                    .containsExactly(new CardRule.NoTopUps(), new CardRule.ClosesAfterSpend());
+        void typeAndExpiryAreRequired() {
+            assertThatNullPointerException()
+                    .isThrownBy(() -> new Card(ID, "Test Cardholder", null, eur("1"), ACTIVE, CREATED, CREATED, EXPIRES));
+            assertThatNullPointerException()
+                    .isThrownBy(() -> new Card(
+                            ID, "Test Cardholder", CardType.STANDARD, eur("1"), ACTIVE, CREATED, CREATED, null));
         }
 
         @Test

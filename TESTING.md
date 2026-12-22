@@ -28,7 +28,7 @@ One class or method:
 
 | Layer | What it checks | Uses | Classes |
 |---|---|---|---|
-| Unit | Business rules, and service logic with mocked repositories | JUnit, Mockito | `CardTest`, `TransactionTest`, `MoneyTest`, `MoneyUtilTest`, `RequestHashTest`, `CardServiceTest`, `PaymentServiceTest`, `InitialLoadRecorderTest`, `TransactionHistoryServiceTest`, `IdempotencyServiceTest`, `StoredMoneyModuleTest`, `OutboxPublisherTest`, `ActivityListenerTest`, `RequestIdFilterTest` |
+| Unit | Business rules, and service logic with mocked repositories | JUnit, Mockito | `CardTest`, `TransactionTest`, `MoneyTest`, `RequestHashTest`, `CardServiceTest`, `PaymentServiceTest`, `InitialLoadRecorderTest`, `TransactionHistoryServiceTest`, `IdempotencyServiceTest`, `OutboxPublisherTest`, `ActivityListenerTest`, `RequestIdFilterTest` |
 | Web slice | Validation, status codes, error format, rate limiting | `@WebMvcTest`, MockMvc, mocked services | `CardControllerTest`, `TransactionControllerTest`, `RateLimitFilterTest` |
 | Persistence slice | Each query against the real schema. Every test rolls back | `@JooqTest`, PostgreSQL container | `CardRepositoryIT`, `TransactionRepositoryIT`, `IdempotencyRepositoryIT` |
 | Integration | Real commits, rollbacks and database constraints | `@SpringBootTest`, PostgreSQL container | `ContextLoadsIT`, `SchemaIT`, `CardServiceIT`, `TransactionHistoryServiceIT`, `PaymentServiceIT`, `CardExpiryIT`, `OutboxIT`, `OutboxRepositoryIT` |
@@ -38,7 +38,7 @@ One class or method:
 Two techniques are used across these layers:
 
 - **Concurrency.** Up to 100 threads are released at the same moment against one card or one key. Each call runs in its own transaction, on the same connection pool as production.
-- **Reconciliation.** After each concurrency scenario in `PaymentServiceIT`, `LedgerReconciler` compares the card's balance with the sum of its ledger. A lost or duplicated update makes them differ.
+- **Reconciliation.** After each concurrency scenario in `PaymentServiceIT`, `LedgerReconciler`, a test helper, compares the card's balance with the sum of its ledger. A lost or duplicated update makes them differ.
 
 ## Business constraints
 
@@ -88,8 +88,8 @@ Two techniques are used across these layers:
 | A single-use card cannot be topped up; the decline is recorded | `CardTest.Types.singleUseCardCannotBeToppedUp`, `CardRepositoryIT.singleUseCardCannotBeToppedUpAndADeclinedSpendLeavesItOpen`, `PaymentServiceIT.singleUseCardTopUpIsDeclinedAndRecorded` |
 | A single-use card must be funded when it is created | `CardServiceTest.singleUseCardMustBeFundedWhenCreated`, `CardControllerTest.createRejectsSingleUseCardWithoutFunds` |
 | Unknown types are refused by the API and the database | `CardControllerTest.createRejectsUnknownType`, `SchemaIT.cardTypeIsLimitedToTheKnownTypes` |
-| The same key for another card type is a conflict; cards stored before types existed are standard | `PaymentServiceIT.sameKeyForAnotherCardTypeConflicts`, `CardTest.Types.cardStoredWithoutATypeIsStandard` |
-| Each rule does what it says, and each type is the rules it lists | `CardRuleTest`, `CardTest.Types.eachTypeIsTheRulesItLists`, `CardTest.Types.aTypeAnswersWithItsRules` |
+| The same key for another card type is a conflict; a card always has a type and an expiry | `PaymentServiceIT.sameKeyForAnotherCardTypeConflicts`, `CardTest.Types.typeAndExpiryAreRequired` |
+| Each rule does what it says, and each type answers with its rules | `CardRuleTest`, `CardTest.Types.aTypeAnswersWithItsRules` |
 | Over HTTP: top-up declined, one spend, then closed | `VirtualCardApiIT.singleUseCardPaysOnceThenCloses` |
 
 ### A card holds one currency, and payments in another are declined
@@ -103,7 +103,6 @@ Two techniques are used across these layers:
 | The database refuses unsupported currencies, and a successful ledger row in another currency than its card's | `SchemaIT.currencyIsRequiredAndLimitedToTheSupportedCodes`, `SchemaIT.rejectsSuccessfulTransactionInAnotherCurrencyThanTheCard` |
 | Unsupported or missing currencies are a 400; a new card without one is in EUR | `TransactionControllerTest.rejectsUnsupportedCurrency`, `TransactionControllerTest.requiresCurrency`, `CardControllerTest.createRejectsUnsupportedCurrency`, `CardControllerTest.createReturns201WithLocation` |
 | The same key with another currency is a conflict | `PaymentServiceIT.sameKeyWithDifferentCurrencyConflicts` |
-| Requests stored before currencies existed still replay | `RequestHashTest.euroAmountHashesAsBeforeCurrenciesExistedAndOtherCurrenciesDiffer`, `StoredMoneyModuleTest.readsABareNumberStoredBeforeCurrenciesAsEuros`, `CardServiceIT.replayStillWorksForACardStoredBeforeCardsHadAnExpiryDate` |
 | Over HTTP: a payment in USD on a EUR card is declined | `VirtualCardApiIT.cardLifecycle` |
 
 ### Correct behaviour with many simultaneous users
@@ -126,7 +125,7 @@ The limits that protect the service are tested automatically:
 | Proof | Test |
 |---|---|
 | Pool size (40, chosen with the load test), connection timeout and transaction timeout are applied | `ContextLoadsIT.databaseLimitsAreApplied` |
-| History is returned in pages of at most 100 | `TransactionControllerTest.listRejectsInvalidPaging`, `TransactionControllerTest.listDefaultsToTheFirstTwenty` |
+| History is returned in pages of the configured size, at most 100 by default | `TransactionControllerTest.listRejectsInvalidPaging`, `TransactionControllerTest.listDefaultsToTheConfiguredPageSize`, `TransactionControllerTest.listAcceptsTheConfiguredMaximumPageSize` |
 
 ## Functional requirements
 
@@ -139,7 +138,7 @@ The limits that protect the service are tested automatically:
 | Transaction history, newest first, with stable pages | `TransactionRepositoryIT.returnsPagesNewestFirst`, `TransactionRepositoryIT.pagesDoNotOverlapWhenTimestampsAreEqual`, `TransactionHistoryServiceIT.listsTransactionsInPagesNewestFirst` |
 | Card can be active, blocked or closed | `CardRepositoryIT.changesStatusWhenAllowed`, `CardControllerTest.changeStatusReturnsCard` |
 | Transaction can be successful, declined or pending | `TransactionTest`, `TransactionRepositoryIT`. No operation creates `PENDING` yet |
-| Amounts are positive, have at most two decimal places and respect the maximum | `TransactionControllerTest.rejectsInvalidAmount`, `TransactionControllerTest.acceptsTheSmallestAmountAndTheConfiguredMaximum`, `MoneyUtilTest` |
+| Amounts are positive, have at most two decimal places and respect the maximum | `TransactionControllerTest.rejectsInvalidAmount`, `TransactionControllerTest.acceptsTheSmallestAmountAndTheConfiguredMaximum`, `MoneyTest` |
 | Unknown card gives 404 on every endpoint | `VirtualCardApiIT.unknownCardIs404Everywhere` |
 | History cannot be changed or deleted | `SchemaIT.rejectsUpdateOfTransaction`, `SchemaIT.rejectsDeleteOfTransaction` |
 

@@ -41,7 +41,13 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 @WebMvcTest(TransactionController.class)
-@TestPropertySource(properties = {"virtual-card.limits.max-spend=100.00", "virtual-card.limits.max-top-up=200.00"})
+@TestPropertySource(
+        properties = {
+            "virtual-card.limits.max-spend=100.00",
+            "virtual-card.limits.max-top-up=200.00",
+            "virtual-card.history.default-page-size=15",
+            "virtual-card.history.max-page-size=50"
+        })
 class TransactionControllerTest {
 
     private static final UUID CARD_ID = UUID.randomUUID();
@@ -217,20 +223,30 @@ class TransactionControllerTest {
     }
 
     @Test
-    void listDefaultsToTheFirstTwenty() throws Exception {
-        when(historyService.list(CARD_ID, 0, 20)).thenReturn(List.of());
+    void listDefaultsToTheConfiguredPageSize() throws Exception {
+        when(historyService.list(CARD_ID, 0, 15)).thenReturn(List.of());
 
         mvc.perform(get("/api/v1/cards/{id}/transactions", CARD_ID))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.size").value(20));
+                .andExpect(jsonPath("$.size").value(15));
+    }
+
+    @Test
+    void listAcceptsTheConfiguredMaximumPageSize() throws Exception {
+        when(historyService.list(CARD_ID, 0, 50)).thenReturn(List.of());
+
+        mvc.perform(get("/api/v1/cards/{id}/transactions?size=50", CARD_ID))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.size").value(50));
     }
 
     @ParameterizedTest
-    @CsvSource({"page=-1, page", "size=0, size", "size=101, size"})
-    void listRejectsInvalidPaging(String query, String field) throws Exception {
+    @CsvSource({"page=-1, page, greater than or equal to 0", "size=0, size, greater than or equal to 1", "size=51, size, must be at most 50"})
+    void listRejectsInvalidPaging(String query, String field, String message) throws Exception {
         mvc.perform(get("/api/v1/cards/" + CARD_ID + "/transactions?" + query))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.errors[*].field", hasItem(field)));
+                .andExpect(jsonPath("$.errors[*].field", hasItem(field)))
+                .andExpect(jsonPath("$.errors[*].message", hasItem(containsString(message))));
 
         verifyNoInteractions(historyService);
     }

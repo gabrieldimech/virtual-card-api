@@ -9,9 +9,16 @@ import java.util.Objects;
  */
 public record Money(BigDecimal amount, CurrencyCode currency) {
 
+    private static final int SCALE = 2;
+
+    /** @throws IllegalArgumentException if the amount has more than two decimal places; it is never rounded */
     public Money {
+        Objects.requireNonNull(amount, "amount must not be null");
         Objects.requireNonNull(currency, "currency must not be null");
-        amount = MoneyUtil.normalise(amount);
+        if (amount.stripTrailingZeros().scale() > SCALE) {
+            throw new IllegalArgumentException("amount must have at most " + SCALE + " decimal places");
+        }
+        amount = amount.setScale(SCALE);
     }
 
     public static Money of(String amount, CurrencyCode currency) {
@@ -28,7 +35,9 @@ public record Money(BigDecimal amount, CurrencyCode currency) {
      * @throws IllegalArgumentException if it is zero or negative
      */
     public Money requirePositive() {
-        MoneyUtil.requirePositive(amount);
+        if (!isPositive()) {
+            throw new IllegalArgumentException("amount must be greater than zero");
+        }
         return this;
     }
 
@@ -68,7 +77,7 @@ public record Money(BigDecimal amount, CurrencyCode currency) {
         }
     }
 
-    /** For logs, such as {@code 10.50 EUR}. */
+    /** Such as {@code 10.50 EUR}. Used in logs and in idempotency request hashes, so keep it stable. */
     @Override
     public String toString() {
         return amount.toPlainString() + " " + currency;

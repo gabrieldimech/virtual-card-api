@@ -1,6 +1,5 @@
 package com.virtualcard.audit.service;
 
-import java.time.Duration;
 import org.apache.kafka.common.TopicPartition;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -30,8 +29,8 @@ class AuditConfiguration {
 
     /**
      * Moves a message that cannot be processed to the dead-letter topic, so it does not block the ones behind it.
-     * Retries for about two minutes first, in case the cause is temporary, such as the database being down. Messages
-     * that can never succeed are moved at once.
+     * Retries first, in case the cause is temporary, such as the database being down: about two minutes with the
+     * default {@code audit.kafka.consumer-retry}. Messages that can never succeed are moved at once.
      */
     @Bean
     DefaultErrorHandler kafkaErrorHandler(KafkaOperations<?, ?> kafka, AuditProperties properties) {
@@ -40,9 +39,10 @@ class AuditConfiguration {
                 kafka,
                 (message, failure) -> new TopicPartition(properties.kafka().deadLetterTopic(), -1));
 
-        ExponentialBackOff backOff = new ExponentialBackOff(Duration.ofSeconds(1).toMillis(), 2);
-        backOff.setMaxInterval(Duration.ofSeconds(30).toMillis());
-        backOff.setMaxAttempts(8);
+        AuditProperties.ConsumerRetry retry = properties.kafka().consumerRetry();
+        ExponentialBackOff backOff = new ExponentialBackOff(retry.initialBackoff().toMillis(), 2);
+        backOff.setMaxInterval(retry.maxBackoff().toMillis());
+        backOff.setMaxAttempts(retry.maxAttempts());
 
         DefaultErrorHandler handler = new DefaultErrorHandler(
                 (message, failure) -> {

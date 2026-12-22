@@ -4,7 +4,6 @@ import com.virtualcard.card.domain.Card;
 import com.virtualcard.card.domain.CardCreatedEvent;
 import com.virtualcard.card.domain.CardNotFoundException;
 import com.virtualcard.card.domain.CardStatus;
-import com.virtualcard.card.domain.CardType;
 import com.virtualcard.card.domain.InvalidStatusTransitionException;
 import com.virtualcard.card.persistence.CardRepository;
 import com.virtualcard.idempotency.domain.IdempotentOperation;
@@ -54,14 +53,8 @@ public class CardService {
      *     request
      */
     public Card createCard(CreateCardCommand command, String idempotencyKey) {
-        // STANDARD is left out, so requests stored before cards had a type still match their replays
-        String requestHash = command.type() == CardType.STANDARD
-                ? RequestHash.of(IdempotentOperation.CREATE_CARD, command.initialBalance(), command.cardholderName())
-                : RequestHash.of(
-                        IdempotentOperation.CREATE_CARD,
-                        command.initialBalance(),
-                        command.cardholderName(),
-                        command.type().name());
+        String requestHash = RequestHash.of(
+                IdempotentOperation.CREATE_CARD, command.cardholderName(), command.type(), command.initialBalance());
         return idempotency.execute(
                 idempotencyKey, IdempotentOperation.CREATE_CARD, requestHash, Card.class, () -> insertCard(command));
     }

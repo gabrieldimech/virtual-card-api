@@ -12,7 +12,6 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
@@ -88,7 +87,8 @@ class TransactionController {
     TransactionPageResponse list(
             @PathVariable UUID cardId,
             @RequestParam(defaultValue = "0") @Min(0) int page,
-            @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
+            @RequestParam(defaultValue = "${virtual-card.history.default-page-size}") @Min(1) @WithinMaxPageSize
+                    int size) {
         return TransactionPageResponse.from(historyService.list(cardId, page, size), page, size);
     }
 

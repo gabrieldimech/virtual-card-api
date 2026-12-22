@@ -28,10 +28,6 @@ public enum CardType {
         this.rules = List.of(rules);
     }
 
-    public List<CardRule> rules() {
-        return rules;
-    }
-
     /** @return the first reason one of the type's rules declines this spend, or empty if they all allow it */
     public Optional<DeclineReason> declinesSpend(Money amount) {
         return rules.stream().flatMap(rule -> rule.declinesSpend(amount).stream()).findFirst();

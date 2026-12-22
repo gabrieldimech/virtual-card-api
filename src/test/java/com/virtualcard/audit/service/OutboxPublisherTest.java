@@ -66,7 +66,8 @@ class OutboxPublisherTest {
         AuditProperties properties = new AuditProperties(
                 new AuditProperties.Outbox(Duration.ofDays(7), "-"),
                 new AuditProperties.Kafka(
-                        true, "events", "events-dlt", 1, Duration.ofMillis(500), 10, Duration.ofSeconds(1), Duration.ofSeconds(3)));
+                        true, "events", "events-dlt", 1, Duration.ofMillis(500), 10, Duration.ofSeconds(1), Duration.ofSeconds(3),
+                        new AuditProperties.ConsumerRetry(Duration.ofSeconds(1), Duration.ofSeconds(30), 8)));
         publisher = new OutboxPublisher(
                 outbox,
                 kafka,

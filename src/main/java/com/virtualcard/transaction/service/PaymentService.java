@@ -118,7 +118,7 @@ public class PaymentService {
             UUID cardId,
             Money amount,
             Supplier<IdempotentOutcome<PaymentResult>> action) {
-        String requestHash = RequestHash.of(operation, amount, cardId.toString());
+        String requestHash = RequestHash.of(operation, cardId, amount);
         return Timer.builder("card.transaction.duration")
                 .description("Time to process a spend or top-up, including the commit")
                 .tag("type", operation.name())

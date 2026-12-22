@@ -6,17 +6,19 @@ import static com.virtualcard.idempotency.domain.IdempotentOperation.SPEND;
 import static com.virtualcard.idempotency.domain.IdempotentOperation.TOP_UP;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.virtualcard.common.domain.CurrencyCode;
 import com.virtualcard.common.domain.Money;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 class RequestHashTest {
 
+    private static final UUID CARD = UUID.fromString("00000000-0000-0000-0000-000000000001");
+
     @Test
     void isStableSha256Hex() {
-        assertThat(RequestHash.of(SPEND, "card", "10.00"))
+        assertThat(RequestHash.of(SPEND, CARD, eur("10")))
                 .matches("[0-9a-f]{64}")
-                .isEqualTo(RequestHash.of(SPEND, "card", "10.00"));
+                .isEqualTo(RequestHash.of(SPEND, CARD, eur("10.00")));
     }
 
     @Test
@@ -28,11 +30,16 @@ class RequestHashTest {
     }
 
     @Test
-    void euroAmountHashesAsBeforeCurrenciesExistedAndOtherCurrenciesDiffer() {
-        assertThat(RequestHash.of(SPEND, eur("10"), "card")).isEqualTo(RequestHash.of(SPEND, "card", "10.00"));
-        assertThat(RequestHash.of(SPEND, usd("10"), "card"))
-                .isEqualTo(RequestHash.of(SPEND, "card", "10.00", "USD"))
-                .isNotEqualTo(RequestHash.of(SPEND, eur("10"), "card"))
-                .isNotEqualTo(RequestHash.of(SPEND, Money.of("10", CurrencyCode.GBP), "card"));
+    void amountIsHashedWithItsCurrency() {
+        assertThat(RequestHash.of(SPEND, CARD, eur("10")))
+                .isNotEqualTo(RequestHash.of(SPEND, CARD, usd("10")))
+                .isNotEqualTo(RequestHash.of(SPEND, CARD, eur("10.01")));
+    }
+
+    /** The hash is built from toString(), so a change to how Money is written would change every stored hash. */
+    @Test
+    void moneyIsWrittenWithTwoDecimalsAndItsCurrency() {
+        assertThat(eur("10")).hasToString("10.00 EUR");
+        assertThat(Money.of("0.5", usd("1").currency())).hasToString("0.50 USD");
     }
 }
