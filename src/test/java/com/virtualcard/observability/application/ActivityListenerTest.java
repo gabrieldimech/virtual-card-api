@@ -1,4 +1,4 @@
-package com.virtualcard.observability;
+package com.virtualcard.observability.application;
 
 import static com.virtualcard.common.domain.MoneyFixtures.eur;
 import static org.assertj.core.api.Assertions.assertThat;

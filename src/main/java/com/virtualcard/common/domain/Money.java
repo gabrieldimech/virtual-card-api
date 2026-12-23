@@ -21,14 +21,6 @@ public record Money(BigDecimal amount, CurrencyCode currency) {
         amount = amount.setScale(SCALE);
     }
 
-    public static Money of(String amount, CurrencyCode currency) {
-        return new Money(new BigDecimal(amount), currency);
-    }
-
-    public static Money zero(CurrencyCode currency) {
-        return new Money(BigDecimal.ZERO, currency);
-    }
-
     /**
      * Returns this amount.
      *

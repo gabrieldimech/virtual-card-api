@@ -461,7 +461,7 @@
           "legendFormat": "{{status}}"
         }
       ],
-      "description": "429 is the rate limit, 413 a body that is too large, 422 a declined payment"
+      "description": "429 is the rate limit, 422 a declined payment"
     },
     {
       "type": "row",

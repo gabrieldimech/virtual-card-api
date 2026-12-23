@@ -1,4 +1,4 @@
-package com.virtualcard.observability;
+package com.virtualcard.observability.adapter.in.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;

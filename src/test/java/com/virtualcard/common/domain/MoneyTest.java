@@ -1,5 +1,6 @@
 package com.virtualcard.common.domain;
 
+import static com.virtualcard.common.domain.MoneyFixtures.money;
 import static com.virtualcard.common.domain.CurrencyCode.EUR;
 import static com.virtualcard.common.domain.CurrencyCode.GBP;
 import static com.virtualcard.common.domain.CurrencyCode.USD;
@@ -18,41 +19,41 @@ class MoneyTest {
     @ParameterizedTest
     @ValueSource(strings = {"10", "10.0", "10.00", "10.000"})
     void normalisesToTwoDecimalPlacesSoEqualAmountsAreEqual(String amount) {
-        Money money = Money.of(amount, EUR);
+        Money money = money(amount, EUR);
 
-        assertThat(money).isEqualTo(Money.of("10.00", EUR));
+        assertThat(money).isEqualTo(money("10.00", EUR));
         assertThat(money.amount().scale()).isEqualTo(2);
     }
 
     @Test
     void sameAmountInAnotherCurrencyIsNotEqual() {
-        assertThat(Money.of("10.00", EUR)).isNotEqualTo(Money.of("10.00", USD));
+        assertThat(money("10.00", EUR)).isNotEqualTo(money("10.00", USD));
     }
 
     @ParameterizedTest
     @CsvSource({"10.5, 10.50", "10.5500, 10.55", "1E+3, 1000.00", "0, 0.00", "-1, -1.00"})
     void keepsTheValueWithTwoDecimalPlaces(String amount, String expected) {
-        assertThat(Money.of(amount, EUR).amount()).isEqualTo(new BigDecimal(expected));
+        assertThat(money(amount, EUR).amount()).isEqualTo(new BigDecimal(expected));
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"0.001", "10.005", "-0.001"})
     void rejectsMoreThanTwoDecimalPlacesInsteadOfRounding(String amount) {
         assertThatIllegalArgumentException()
-                .isThrownBy(() -> Money.of(amount, EUR))
+                .isThrownBy(() -> money(amount, EUR))
                 .withMessageContaining("decimal places");
     }
 
     @Test
     void requirePositiveAcceptsTheSmallestAmount() {
-        assertThat(Money.of("0.01", EUR).requirePositive()).isEqualTo(Money.of("0.01", EUR));
+        assertThat(money("0.01", EUR).requirePositive()).isEqualTo(money("0.01", EUR));
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"0", "0.00", "-0.01", "-100"})
     void requirePositiveRejectsAmountsThatAreNotPositive(String amount) {
         assertThatIllegalArgumentException()
-                .isThrownBy(() -> Money.of(amount, EUR).requirePositive())
+                .isThrownBy(() -> money(amount, EUR).requirePositive())
                 .withMessageContaining("greater than zero");
     }
 
@@ -64,16 +65,16 @@ class MoneyTest {
 
     @Test
     void addsAndSubtractsInOneCurrency() {
-        assertThat(Money.of("10.50", GBP).plus(Money.of("0.50", GBP))).isEqualTo(Money.of("11.00", GBP));
-        assertThat(Money.of("10.50", GBP).minus(Money.of("0.51", GBP))).isEqualTo(Money.of("9.99", GBP));
-        assertThat(Money.of("1.00", GBP).isLessThan(Money.of("1.01", GBP))).isTrue();
-        assertThat(Money.of("1.00", GBP).isLessThan(Money.of("1", GBP))).isFalse();
+        assertThat(money("10.50", GBP).plus(money("0.50", GBP))).isEqualTo(money("11.00", GBP));
+        assertThat(money("10.50", GBP).minus(money("0.51", GBP))).isEqualTo(money("9.99", GBP));
+        assertThat(money("1.00", GBP).isLessThan(money("1.01", GBP))).isTrue();
+        assertThat(money("1.00", GBP).isLessThan(money("1", GBP))).isFalse();
     }
 
     @Test
     void refusesToMixCurrencies() {
-        Money euros = Money.of("10.00", EUR);
-        Money dollars = Money.of("1.00", USD);
+        Money euros = money("10.00", EUR);
+        Money dollars = money("1.00", USD);
 
         assertThatIllegalArgumentException()
                 .isThrownBy(() -> euros.plus(dollars))
@@ -85,20 +86,20 @@ class MoneyTest {
     @ParameterizedTest
     @ValueSource(strings = {"0", "0.00", "-0.01"})
     void requirePositiveRejectsZeroAndNegative(String amount) {
-        assertThatIllegalArgumentException().isThrownBy(() -> Money.of(amount, EUR).requirePositive());
+        assertThatIllegalArgumentException().isThrownBy(() -> money(amount, EUR).requirePositive());
     }
 
     @Test
     void signAndCurrencyChecks() {
-        assertThat(Money.of("0.01", EUR).isPositive()).isTrue();
-        assertThat(Money.zero(EUR).isPositive()).isFalse();
-        assertThat(Money.of("-0.01", EUR).isNegative()).isTrue();
-        assertThat(Money.zero(USD).isIn(USD)).isTrue();
-        assertThat(Money.zero(USD).isIn(EUR)).isFalse();
+        assertThat(money("0.01", EUR).isPositive()).isTrue();
+        assertThat(money("0", EUR).isPositive()).isFalse();
+        assertThat(money("-0.01", EUR).isNegative()).isTrue();
+        assertThat(money("0", USD).isIn(USD)).isTrue();
+        assertThat(money("0", USD).isIn(EUR)).isFalse();
     }
 
     @Test
     void printsAmountAndCurrency() {
-        assertThat(Money.of("1050", EUR)).hasToString("1050.00 EUR");
+        assertThat(money("1050", EUR)).hasToString("1050.00 EUR");
     }
 }

@@ -6,10 +6,12 @@ import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.virtualcard.card.application.port.out.CardLedger;
 import com.virtualcard.card.application.port.out.CardStore;
 import com.virtualcard.card.domain.Card;
 import com.virtualcard.card.domain.CardCreatedEvent;
@@ -48,6 +50,9 @@ class CardServiceTest {
     private CardStore cards;
 
     @Mock
+    private CardLedger ledger;
+
+    @Mock
     private IdempotencyService idempotency;
 
     @Mock
@@ -63,7 +68,7 @@ class CardServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new CardService(cards, idempotency, events, EXPIRY, Clock.fixed(NOW, ZoneOffset.UTC));
+        service = new CardService(cards, ledger, idempotency, events, EXPIRY, Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     @Test
@@ -77,7 +82,7 @@ class CardServiceTest {
         assertThat(outcome.responseStatus()).isEqualTo(201);
         assertThat(outcome.resourceId()).isEqualTo(card.id());
         verify(cards).insert(card);
-        // The ledger records the initial balance from this event, in the same transaction
+        verify(ledger).recordInitialLoad(card);
         verify(events).publishEvent(new CardCreatedEvent(card.id(), CardType.STANDARD, eur("100.00"), NOW));
     }
 
@@ -85,7 +90,7 @@ class CardServiceTest {
     void createCardRejectsNegativeBalanceBeforeWriting() {
         assertThatIllegalArgumentException().isThrownBy(() -> runCreateAction(command("Test Cardholder", "-0.01")));
 
-        verifyNoInteractions(cards, events);
+        verifyNoInteractions(cards, ledger, events);
     }
 
     @Test
@@ -127,29 +132,40 @@ class CardServiceTest {
     }
 
     @Test
-    void changeStatusReturnsTheChangedCard() {
+    void changeStatusSavesAndReturnsTheChangedCard() {
         Card card = card();
-        when(cards.changeStatusIfAllowed(card.id(), CardStatus.ACTIVE)).thenReturn(Optional.of(card));
+        when(cards.findByIdForUpdate(card.id())).thenReturn(Optional.of(card));
 
-        assertThat(service.changeStatus(card.id(), CardStatus.ACTIVE)).isEqualTo(card);
+        Card blocked = service.changeStatus(card.id(), CardStatus.BLOCKED);
+
+        assertThat(blocked).isEqualTo(card.changeStatus(CardStatus.BLOCKED, NOW));
+        verify(cards).update(blocked);
+    }
+
+    @Test
+    void changeToTheCurrentStatusSavesNothing() {
+        Card card = card();
+        when(cards.findByIdForUpdate(card.id())).thenReturn(Optional.of(card));
+
+        assertThat(service.changeStatus(card.id(), CardStatus.ACTIVE)).isSameAs(card);
+        verify(cards, never()).update(any());
     }
 
     @Test
     void changeStatusThrowsWhenTransitionIsNotAllowed() {
         Card closed = new Card(UUID.randomUUID(), "Test Cardholder", CardType.STANDARD, eur("10"), CardStatus.CLOSED, NOW, NOW, EXPIRES);
-        when(cards.changeStatusIfAllowed(closed.id(), CardStatus.ACTIVE)).thenReturn(Optional.empty());
-        when(cards.findById(closed.id())).thenReturn(Optional.of(closed));
+        when(cards.findByIdForUpdate(closed.id())).thenReturn(Optional.of(closed));
 
         assertThatExceptionOfType(InvalidStatusTransitionException.class)
                 .isThrownBy(() -> service.changeStatus(closed.id(), CardStatus.ACTIVE))
                 .withMessage("Card status cannot change from CLOSED to ACTIVE");
+        verify(cards, never()).update(any());
     }
 
     @Test
     void changeStatusThrowsWhenCardMissing() {
         UUID id = UUID.randomUUID();
-        when(cards.changeStatusIfAllowed(id, CardStatus.BLOCKED)).thenReturn(Optional.empty());
-        when(cards.findById(id)).thenReturn(Optional.empty());
+        when(cards.findByIdForUpdate(id)).thenReturn(Optional.empty());
 
         assertThatExceptionOfType(CardNotFoundException.class)
                 .isThrownBy(() -> service.changeStatus(id, CardStatus.BLOCKED));

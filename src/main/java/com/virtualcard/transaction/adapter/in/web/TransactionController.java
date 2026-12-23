@@ -49,7 +49,7 @@ class TransactionController {
             content = @Content(schema = @Schema(implementation = PaymentResponse.class)))
     @ApiResponse(
             responseCode = "422",
-            description = "Declined: insufficient funds, or the card is not active or has expired",
+            description = "Declined; `declineReason` says why, and the declined transaction is in the history",
             content =
                     @Content(
                             mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
@@ -69,7 +69,7 @@ class TransactionController {
             content = @Content(schema = @Schema(implementation = PaymentResponse.class)))
     @ApiResponse(
             responseCode = "422",
-            description = "Declined: the card is not active or has expired",
+            description = "Declined; `declineReason` says why, and the declined transaction is in the history",
             content =
                     @Content(
                             mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,

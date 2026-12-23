@@ -7,7 +7,6 @@ import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.assertj.core.api.Assertions.tuple;
 
 import com.virtualcard.PostgresTestConfiguration;
-import com.virtualcard.card.application.port.out.CardStore;
 import com.virtualcard.card.domain.Card;
 import com.virtualcard.card.domain.CardNotFoundException;
 import com.virtualcard.card.domain.CardStatus;
@@ -48,9 +47,6 @@ class CardServiceIT {
     private TransactionHistoryService history;
 
     @Autowired
-    private CardStore cards;
-
-    @Autowired
     private TransactionStore transactions;
 
     @Autowired
@@ -76,7 +72,7 @@ class CardServiceIT {
                         eur("100.50"),
                         TransactionStatus.SUCCESSFUL,
                         card.createdAt()));
-        assertThat(transactions.sumSuccessfulByCard(card.id())).isEqualTo(card.balance());
+        assertThat(transactions.sumSuccessfulByCard(card.id(), card.currency())).isEqualTo(card.balance());
 
         IdempotencyRecord stored =
                 idempotency.find(key, IdempotentOperation.CREATE_CARD).orElseThrow();
@@ -90,13 +86,13 @@ class CardServiceIT {
 
         assertThat(service.getCard(card.id()).balance()).isEqualTo(eur("0.00"));
         assertThat(history.list(card.id(), 0, 10)).isEmpty();
-        assertThat(transactions.sumSuccessfulByCard(card.id())).isEqualTo(card.balance());
+        assertThat(transactions.sumSuccessfulByCard(card.id(), card.currency())).isEqualTo(card.balance());
     }
 
     @Test
     void replayReturnsTheCardAsCreatedEvenAfterItChanged() {
         Card created = service.createCard(command("100.00"), key);
-        cards.creditIfAllowed(created.id(), eur("10"), created.createdAt());
+        service.changeStatus(created.id(), CardStatus.BLOCKED);
 
         assertThat(service.createCard(command("100"), key)).isEqualTo(created);
 

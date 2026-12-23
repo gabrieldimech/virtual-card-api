@@ -8,7 +8,6 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -42,8 +41,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
             "virtual-card.rate-limit.per-client.period=1m",
             "virtual-card.rate-limit.per-ip.burst=5",
             "virtual-card.rate-limit.per-ip.requests=1",
-            "virtual-card.rate-limit.per-ip.period=1m",
-            "virtual-card.max-request-size=1KB"
+            "virtual-card.rate-limit.per-ip.period=1m"
         })
 class RateLimitFilterTest {
 
@@ -120,17 +118,6 @@ class RateLimitFilterTest {
         getCard("198.51.100.6", null).andExpect(status().isTooManyRequests());
     }
 
-    @Test
-    void largeBodyGets413() throws Exception {
-        mvc.perform(post("/api/v1/cards")
-                        .header("Idempotency-Key", "key-1")
-                        .header("X-Api-Key", "large-body")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(" ".repeat(1025)))
-                .andExpect(status().isContentTooLarge())
-                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
-                .andExpect(jsonPath("$.type").value("urn:virtual-card:problem:request-too-large"));
-    }
 
     private ResultActions getCard(String address, String apiKey) throws Exception {
         MockHttpServletRequestBuilder request = get("/api/v1/cards/" + CARD_ID).with(raw -> {

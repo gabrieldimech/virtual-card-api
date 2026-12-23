@@ -8,7 +8,6 @@ public record CreateCardCommand(String cardholderName, CardType type, Money init
 
     public CreateCardCommand {
         Objects.requireNonNull(cardholderName, "cardholderName must not be null");
-        // Money normalises the scale, so 10 and 10.00 give the same request hash
         Objects.requireNonNull(type, "type must not be null");
         Objects.requireNonNull(initialBalance, "initialBalance must not be null");
         if (type.requiresInitialBalance() && !initialBalance.isPositive()) {

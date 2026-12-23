@@ -1,6 +1,5 @@
 package com.virtualcard.transaction.adapter.out.persistence;
 
-import static com.virtualcard.jooq.Tables.CARD;
 import static com.virtualcard.jooq.Tables.CARD_TRANSACTION;
 
 import com.virtualcard.card.domain.DeclineReason;
@@ -64,26 +63,19 @@ public class JooqTransactionStore implements TransactionStore {
     }
 
     /**
-     * Returns the balance the ledger implies, in the card's currency: SUCCESSFUL loads and top-ups minus SUCCESSFUL
-     * spends, or zero if there are none. The database refuses SUCCESSFUL rows in another currency than the card's.
-     *
-     * @throws IllegalArgumentException if the card does not exist
+     * SUCCESSFUL loads and top-ups minus SUCCESSFUL spends. The database refuses SUCCESSFUL rows in another currency
+     * than the card's, so they all share {@code currency}.
      */
     @Override
-    public Money sumSuccessfulByCard(UUID cardId) {
-        var sum = DSL.sum(DSL.when(
-                        CARD_TRANSACTION.TYPE.eq(TransactionType.SPEND.name()), CARD_TRANSACTION.AMOUNT.neg())
-                .otherwise(CARD_TRANSACTION.AMOUNT));
-        return dsl.select(CARD.CURRENCY, sum)
-                .from(CARD)
-                .leftJoin(CARD_TRANSACTION)
-                .on(CARD_TRANSACTION.CARD_ID.eq(CARD.ID))
+    public Money sumSuccessfulByCard(UUID cardId, CurrencyCode currency) {
+        BigDecimal sum = dsl.select(DSL.sum(DSL.when(
+                                CARD_TRANSACTION.TYPE.eq(TransactionType.SPEND.name()), CARD_TRANSACTION.AMOUNT.neg())
+                        .otherwise(CARD_TRANSACTION.AMOUNT)))
+                .from(CARD_TRANSACTION)
+                .where(CARD_TRANSACTION.CARD_ID.eq(cardId))
                 .and(CARD_TRANSACTION.STATUS.eq(TransactionStatus.SUCCESSFUL.name()))
-                .where(CARD.ID.eq(cardId))
-                .groupBy(CARD.CURRENCY)
-                .fetchOptional(row -> new Money(
-                        row.value2() == null ? BigDecimal.ZERO : row.value2(), CurrencyCode.valueOf(row.value1())))
-                .orElseThrow(() -> new IllegalArgumentException("Card " + cardId + " not found"));
+                .fetchOne(0, BigDecimal.class);
+        return new Money(sum == null ? BigDecimal.ZERO : sum, currency);
     }
 
     private static Transaction toTransaction(CardTransactionRecord row) {

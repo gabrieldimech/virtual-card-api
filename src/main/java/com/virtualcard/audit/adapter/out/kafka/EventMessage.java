@@ -1,6 +1,7 @@
-package com.virtualcard.audit.domain;
+package com.virtualcard.audit.adapter.out.kafka;
 
 import com.fasterxml.jackson.annotation.JsonRawValue;
+import com.virtualcard.audit.domain.OutboxEvent;
 import java.time.Instant;
 import java.util.UUID;
 

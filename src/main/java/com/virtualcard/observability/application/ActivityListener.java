@@ -1,4 +1,4 @@
-package com.virtualcard.observability;
+package com.virtualcard.observability.application;
 
 import com.virtualcard.card.domain.CardCreatedEvent;
 import com.virtualcard.card.domain.DeclineReason;

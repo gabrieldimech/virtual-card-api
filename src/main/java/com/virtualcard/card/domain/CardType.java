@@ -5,8 +5,8 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * The product a card is issued as: a name for a set of {@link CardRule}s. Payment code asks the type what its
- * rules allow and never checks for a specific type.
+ * The product a card is issued as: a name for a set of {@link CardRule}s. {@link Card} asks its type what the rules
+ * allow and never checks for a specific type.
  *
  * <p>To add a type made of existing rules: add a constant listing them, and allow its name in the
  * {@code ck_card_type} constraint in a new migration. A new rule is a new {@link CardRule}, usable by any type.
@@ -29,13 +29,13 @@ public enum CardType {
     }
 
     /** @return the first reason one of the type's rules declines this spend, or empty if they all allow it */
-    public Optional<DeclineReason> declinesSpend(Money amount) {
-        return rules.stream().flatMap(rule -> rule.declinesSpend(amount).stream()).findFirst();
+    public Optional<DeclineReason> declinesSpend(Card card, Money amount) {
+        return rules.stream().flatMap(rule -> rule.declinesSpend(card, amount).stream()).findFirst();
     }
 
     /** @return the first reason one of the type's rules declines this top-up, or empty if they all allow it */
-    public Optional<DeclineReason> declinesTopUp(Money amount) {
-        return rules.stream().flatMap(rule -> rule.declinesTopUp(amount).stream()).findFirst();
+    public Optional<DeclineReason> declinesTopUp(Card card, Money amount) {
+        return rules.stream().flatMap(rule -> rule.declinesTopUp(card, amount).stream()).findFirst();
     }
 
     /** @return the status a card in the given status has after an approved spend, applying each rule in turn */

@@ -18,6 +18,7 @@ import com.virtualcard.card.domain.Card;
 import com.virtualcard.card.domain.CardStatus;
 import com.virtualcard.card.domain.CardType;
 import com.virtualcard.card.domain.DeclineReason;
+import com.virtualcard.common.domain.CurrencyCode;
 import com.virtualcard.transaction.application.port.out.TransactionStore;
 import com.virtualcard.transaction.domain.Transaction;
 import com.virtualcard.transaction.domain.TransactionStatus;
@@ -123,7 +124,7 @@ class JooqTransactionStoreIT {
         insert(cardId, TOP_UP, "50.50", SUCCESSFUL, START);
         insert(cardId, SPEND, "30.25", SUCCESSFUL, START);
 
-        assertThat(transactions.sumSuccessfulByCard(cardId)).isEqualTo(eur("120.25"));
+        assertThat(transactions.sumSuccessfulByCard(cardId, CurrencyCode.EUR)).isEqualTo(eur("120.25"));
     }
 
     @Test
@@ -133,12 +134,12 @@ class JooqTransactionStoreIT {
         insert(cardId, TOP_UP, "7.00", PENDING, START);
         insert(insertCard(), TOP_UP, "9.00", SUCCESSFUL, START);
 
-        assertThat(transactions.sumSuccessfulByCard(cardId)).isEqualTo(eur("100.00"));
+        assertThat(transactions.sumSuccessfulByCard(cardId, CurrencyCode.EUR)).isEqualTo(eur("100.00"));
     }
 
     @Test
     void sumIsZeroWithoutTransactions() {
-        assertThat(transactions.sumSuccessfulByCard(cardId)).isEqualTo(eur("0.00"));
+        assertThat(transactions.sumSuccessfulByCard(cardId, CurrencyCode.EUR)).isEqualTo(eur("0.00"));
     }
 
     @Test
@@ -147,16 +148,11 @@ class JooqTransactionStoreIT {
         cards.insert(new Card(dollarCard, "Test Cardholder", CardType.STANDARD, usd("0.00"), CardStatus.ACTIVE, START, START,
                 Instant.parse("2029-01-01T10:00:00Z")));
 
-        assertThat(transactions.sumSuccessfulByCard(dollarCard)).isEqualTo(usd("0.00"));
+        assertThat(transactions.sumSuccessfulByCard(dollarCard, CurrencyCode.USD)).isEqualTo(usd("0.00"));
 
         transactions.insert(new Transaction(
                 UUID.randomUUID(), dollarCard, TOP_UP, usd("12.50"), SUCCESSFUL, null, START));
-        assertThat(transactions.sumSuccessfulByCard(dollarCard)).isEqualTo(usd("12.50"));
-    }
-
-    @Test
-    void sumOfUnknownCardIsRejected() {
-        assertThatIllegalArgumentException().isThrownBy(() -> transactions.sumSuccessfulByCard(UUID.randomUUID()));
+        assertThat(transactions.sumSuccessfulByCard(dollarCard, CurrencyCode.USD)).isEqualTo(usd("12.50"));
     }
 
     @Test
@@ -166,7 +162,7 @@ class JooqTransactionStoreIT {
         transactions.insert(declined);
 
         assertThat(transactions.findByCardId(cardId, 0, 10)).containsExactly(declined);
-        assertThat(transactions.sumSuccessfulByCard(cardId)).isEqualTo(eur("0.00"));
+        assertThat(transactions.sumSuccessfulByCard(cardId, CurrencyCode.EUR)).isEqualTo(eur("0.00"));
     }
 
     private UUID insertCard() {

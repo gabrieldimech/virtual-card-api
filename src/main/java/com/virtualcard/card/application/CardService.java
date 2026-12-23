@@ -1,5 +1,6 @@
 package com.virtualcard.card.application;
 
+import com.virtualcard.card.application.port.out.CardLedger;
 import com.virtualcard.card.application.port.out.CardStore;
 import com.virtualcard.card.domain.Card;
 import com.virtualcard.card.domain.CardCreatedEvent;
@@ -18,6 +19,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class CardService {
@@ -27,6 +29,7 @@ public class CardService {
     private static final int CREATED = 201;
 
     private final CardStore cards;
+    private final CardLedger ledger;
     private final IdempotencyService idempotency;
     private final ApplicationEventPublisher events;
     private final CardExpiryProperties expiry;
@@ -34,11 +37,13 @@ public class CardService {
 
     public CardService(
             CardStore cards,
+            CardLedger ledger,
             IdempotencyService idempotency,
             ApplicationEventPublisher events,
             CardExpiryProperties expiry,
             Clock clock) {
         this.cards = cards;
+        this.ledger = ledger;
         this.idempotency = idempotency;
         this.events = events;
         this.expiry = expiry;
@@ -46,13 +51,13 @@ public class CardService {
     }
 
     /**
-     * Creates an ACTIVE card. Listeners to {@link CardCreatedEvent} record its initial balance in the ledger, in the
-     * same transaction. Replaying the key returns the card as it was created, even if it has changed since.
+     * Creates an ACTIVE card and records its initial balance in the ledger, in one transaction. Replaying the key returns the card as it was created, even if it has changed since.
      *
      * @throws com.virtualcard.idempotency.domain.IdempotencyConflictException if the key was used for a different
      *     request
      */
     public Card createCard(CreateCardCommand command, String idempotencyKey) {
+        // Money normalises the scale, so 10 and 10.00 give the same request hash
         String requestHash = RequestHash.of(
                 IdempotentOperation.CREATE_CARD, command.cardholderName(), command.type(), command.initialBalance());
         return idempotency.execute(
@@ -71,14 +76,20 @@ public class CardService {
      * @throws CardNotFoundException if the card does not exist
      * @throws InvalidStatusTransitionException if the transition is not allowed
      */
+    @Transactional
     public Card changeStatus(UUID cardId, CardStatus target) {
-        return cards.changeStatusIfAllowed(cardId, target).orElseThrow(() -> refusedTransition(cardId, target));
-    }
-
-    private InvalidStatusTransitionException refusedTransition(UUID cardId, CardStatus target) {
-        CardStatus current = getCard(cardId).status();
-        log.warn("Status change refused: cardId={} from={} to={}", cardId, current, target);
-        return new InvalidStatusTransitionException(current, target);
+        Card card = cards.findByIdForUpdate(cardId).orElseThrow(() -> new CardNotFoundException(cardId));
+        Card changed;
+        try {
+            changed = card.changeStatus(target, clock.instant());
+        } catch (InvalidStatusTransitionException e) {
+            log.warn("Status change refused: cardId={} from={} to={}", cardId, card.status(), target);
+            throw e;
+        }
+        if (changed != card) {
+            cards.update(changed);
+        }
+        return changed;
     }
 
     private IdempotentOutcome<Card> insertCard(CreateCardCommand command) {
@@ -95,6 +106,7 @@ public class CardService {
                 now,
                 expiresAt);
         cards.insert(card);
+        ledger.recordInitialLoad(card);
         events.publishEvent(new CardCreatedEvent(card.id(), card.type(), card.balance(), now));
         return new IdempotentOutcome<>(card, CREATED, card.id());
     }

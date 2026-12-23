@@ -2,7 +2,6 @@ package com.virtualcard.audit.adapter.out.kafka;
 
 import com.virtualcard.audit.application.AuditProperties;
 import com.virtualcard.audit.application.port.out.OutboxStore;
-import com.virtualcard.audit.domain.EventMessage;
 import com.virtualcard.audit.domain.OutboxEvent;
 import java.time.Clock;
 import java.time.Duration;

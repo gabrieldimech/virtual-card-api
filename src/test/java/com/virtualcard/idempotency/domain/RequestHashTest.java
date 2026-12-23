@@ -1,5 +1,6 @@
 package com.virtualcard.idempotency.domain;
 
+import static com.virtualcard.common.domain.MoneyFixtures.money;
 import static com.virtualcard.common.domain.MoneyFixtures.eur;
 import static com.virtualcard.common.domain.MoneyFixtures.usd;
 import static com.virtualcard.idempotency.domain.IdempotentOperation.SPEND;
@@ -40,6 +41,6 @@ class RequestHashTest {
     @Test
     void moneyIsWrittenWithTwoDecimalsAndItsCurrency() {
         assertThat(eur("10")).hasToString("10.00 EUR");
-        assertThat(Money.of("0.5", usd("1").currency())).hasToString("0.50 USD");
+        assertThat(money("0.5", usd("1").currency())).hasToString("0.50 USD");
     }
 }

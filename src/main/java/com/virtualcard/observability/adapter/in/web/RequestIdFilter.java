@@ -1,4 +1,4 @@
-package com.virtualcard.observability;
+package com.virtualcard.observability.adapter.in.web;
 
 import com.virtualcard.common.adapter.in.web.FilterOrder;
 import jakarta.servlet.FilterChain;

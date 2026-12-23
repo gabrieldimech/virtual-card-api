@@ -18,8 +18,6 @@ import com.virtualcard.transaction.domain.TransactionType;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import java.time.Clock;
-import java.time.Instant;
-import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -59,8 +57,8 @@ public class PaymentService {
     }
 
     /**
-     * Takes the amount from the card, or declines if the card has expired, is not ACTIVE, is in another currency or is
-     * short of funds.
+     * Takes the amount from the card, or declines if the card has expired, is not ACTIVE, is in another currency, is
+     * refused by its type's rules or is short of funds.
      *
      * @throws IllegalArgumentException if the amount is not positive
      * @throws CardNotFoundException if the card does not exist
@@ -74,19 +72,12 @@ public class PaymentService {
                 IdempotentOperation.SPEND,
                 cardId,
                 debit,
-                () -> {
-                    Instant now = clock.instant();
-                    return apply(
-                            cardId,
-                            TransactionType.SPEND,
-                            debit,
-                            cards.debitIfAllowed(cardId, debit, now),
-                            card -> reasonFrom(card.debit(debit, now), DeclineReason.INSUFFICIENT_FUNDS));
-                });
+                () -> apply(cardId, TransactionType.SPEND, debit, card -> card.debit(debit, clock.instant())));
     }
 
     /**
-     * Adds the amount to the card, or declines if the card has expired, is not ACTIVE or is in another currency.
+     * Adds the amount to the card, or declines if the card has expired, is not ACTIVE, is in another currency or is
+     * refused by its type's rules.
      *
      * @throws IllegalArgumentException if the amount is not positive
      * @throws CardNotFoundException if the card does not exist
@@ -100,15 +91,7 @@ public class PaymentService {
                 IdempotentOperation.TOP_UP,
                 cardId,
                 credit,
-                () -> {
-                    Instant now = clock.instant();
-                    return apply(
-                            cardId,
-                            TransactionType.TOP_UP,
-                            credit,
-                            cards.creditIfAllowed(cardId, credit, now),
-                            card -> reasonFrom(card.credit(credit, now), DeclineReason.CARD_NOT_ACTIVE));
-                });
+                () -> apply(cardId, TransactionType.TOP_UP, credit, card -> card.credit(credit, clock.instant())));
     }
 
     /** The timer covers the whole call, including the commit, for every outcome: replays and failures too. */
@@ -126,23 +109,23 @@ public class PaymentService {
                 .record(() -> idempotency.execute(key, operation, requestHash, PaymentResult.class, action));
     }
 
-    /** Records the outcome of a conditional update that has already run: empty means it was refused. */
+    /** Locks the card, lets it decide, then saves the card if approved and the ledger row either way. */
     private IdempotentOutcome<PaymentResult> apply(
-            UUID cardId,
-            TransactionType type,
-            Money amount,
-            Optional<Money> newBalance,
-            Function<Card, DeclineReason> declineReason) {
-        if (newBalance.isPresent()) {
-            Transaction successful = record(cardId, type, amount, TransactionStatus.SUCCESSFUL, null);
-            return new IdempotentOutcome<>(
-                    new PaymentResult.Approved(successful, newBalance.get()), CREATED, successful.id());
-        }
-        Card card = cards.findById(cardId).orElseThrow(() -> new CardNotFoundException(cardId));
-        DeclineReason reason = declineReason.apply(card);
-        Transaction declined = record(cardId, type, amount, TransactionStatus.DECLINED, reason);
-        return new IdempotentOutcome<>(
-                new PaymentResult.Declined(reason, declined.id()), UNPROCESSABLE_CONTENT, declined.id());
+            UUID cardId, TransactionType type, Money amount, Function<Card, BalanceChange> change) {
+        Card card = cards.findByIdForUpdate(cardId).orElseThrow(() -> new CardNotFoundException(cardId));
+        return switch (change.apply(card)) {
+            case BalanceChange.Approved approved -> {
+                cards.update(approved.card());
+                Transaction successful = record(cardId, type, amount, TransactionStatus.SUCCESSFUL, null);
+                yield new IdempotentOutcome<>(
+                        new PaymentResult.Approved(successful, approved.card().balance()), CREATED, successful.id());
+            }
+            case BalanceChange.Declined declined -> {
+                Transaction row = record(cardId, type, amount, TransactionStatus.DECLINED, declined.reason());
+                yield new IdempotentOutcome<>(
+                        new PaymentResult.Declined(declined.reason(), row.id()), UNPROCESSABLE_CONTENT, row.id());
+            }
+        };
     }
 
     private Transaction record(
@@ -152,16 +135,5 @@ public class PaymentService {
         transactions.insert(transaction);
         events.publishEvent(new PaymentRecordedEvent(transaction));
         return transaction;
-    }
-
-    /**
-     * The update has already been refused, so this only names the reason. The card is read after the update and may
-     * have changed in between (a top-up, or an unblock); if it would now be approved, the fallback applies.
-     */
-    private static DeclineReason reasonFrom(BalanceChange change, DeclineReason fallback) {
-        return switch (change) {
-            case BalanceChange.Declined declined -> declined.reason();
-            case BalanceChange.Approved approved -> fallback;
-        };
     }
 }

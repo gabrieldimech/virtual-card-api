@@ -12,7 +12,5 @@ public final class FilterOrder {
 
     public static final int RATE_LIMIT = Ordered.HIGHEST_PRECEDENCE + 10;
 
-    public static final int REQUEST_SIZE = RATE_LIMIT + 1;
-
     private FilterOrder() {}
 }

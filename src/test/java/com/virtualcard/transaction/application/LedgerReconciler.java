@@ -33,6 +33,6 @@ public class LedgerReconciler {
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Reconciliation reconcile(UUID cardId) {
         Card card = cards.findById(cardId).orElseThrow(() -> new CardNotFoundException(cardId));
-        return new Reconciliation(cardId, card.balance(), transactions.sumSuccessfulByCard(cardId));
+        return new Reconciliation(cardId, card.balance(), transactions.sumSuccessfulByCard(cardId, card.currency()));
     }
 }

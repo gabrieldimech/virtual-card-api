@@ -1,11 +1,10 @@
 package com.virtualcard.card.domain;
 
-import com.virtualcard.common.domain.Money;
-
 /** Outcome of a debit or credit. A decline is a normal result, not an exception. */
 public sealed interface BalanceChange {
 
-    record Approved(Money newBalance) implements BalanceChange {}
+    /** @param card the card after the change, to be saved */
+    record Approved(Card card) implements BalanceChange {}
 
     record Declined(DeclineReason reason) implements BalanceChange {}
 }

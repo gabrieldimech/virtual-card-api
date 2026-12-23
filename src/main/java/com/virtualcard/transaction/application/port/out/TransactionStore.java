@@ -1,5 +1,6 @@
 package com.virtualcard.transaction.application.port.out;
 
+import com.virtualcard.common.domain.CurrencyCode;
 import com.virtualcard.common.domain.Money;
 import com.virtualcard.transaction.domain.Transaction;
 import java.util.List;
@@ -13,6 +14,9 @@ public interface TransactionStore {
     /** @return one page of the card's transactions, newest first */
     List<Transaction> findByCardId(UUID cardId, int page, int size);
 
-    /** @return the signed sum of the card's SUCCESSFUL transactions, in the card's currency */
-    Money sumSuccessfulByCard(UUID cardId);
+    /**
+     * @param currency the card's currency, which every SUCCESSFUL row has
+     * @return the signed sum of the card's SUCCESSFUL transactions, or zero if there are none
+     */
+    Money sumSuccessfulByCard(UUID cardId, CurrencyCode currency);
 }

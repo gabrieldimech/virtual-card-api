@@ -5,8 +5,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
-import com.virtualcard.card.domain.CardCreatedEvent;
+import com.virtualcard.card.domain.Card;
+import com.virtualcard.card.domain.CardStatus;
 import com.virtualcard.card.domain.CardType;
+import com.virtualcard.common.domain.Money;
 import com.virtualcard.transaction.application.port.out.TransactionStore;
 import com.virtualcard.transaction.domain.Transaction;
 import com.virtualcard.transaction.domain.TransactionStatus;
@@ -31,7 +33,7 @@ class InitialLoadRecorderTest {
     void recordsTheInitialBalanceAsASuccessfulLoad() {
         UUID cardId = UUID.randomUUID();
 
-        new InitialLoadRecorder(transactions).on(new CardCreatedEvent(cardId, CardType.STANDARD, eur("100.00"), CREATED));
+        new InitialLoadRecorder(transactions).recordInitialLoad(card(cardId, eur("100.00")));
 
         ArgumentCaptor<Transaction> load = ArgumentCaptor.forClass(Transaction.class);
         verify(transactions).insert(load.capture());
@@ -48,8 +50,13 @@ class InitialLoadRecorderTest {
 
     @Test
     void writesNoLedgerRowForAZeroBalance() {
-        new InitialLoadRecorder(transactions).on(new CardCreatedEvent(UUID.randomUUID(), CardType.STANDARD, eur("0"), CREATED));
+        new InitialLoadRecorder(transactions).recordInitialLoad(card(UUID.randomUUID(), eur("0")));
 
         verifyNoInteractions(transactions);
+    }
+
+    private static Card card(UUID id, Money balance) {
+        return new Card(id, "Test Cardholder", CardType.STANDARD, balance, CardStatus.ACTIVE, CREATED, CREATED,
+                CREATED.plusSeconds(3600));
     }
 }

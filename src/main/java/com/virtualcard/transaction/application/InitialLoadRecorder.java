@@ -1,26 +1,20 @@
 package com.virtualcard.transaction.application;
 
-import com.virtualcard.card.domain.CardCreatedEvent;
+import com.virtualcard.card.application.port.out.CardLedger;
+import com.virtualcard.card.domain.Card;
 import com.virtualcard.transaction.application.port.out.TransactionStore;
 import com.virtualcard.transaction.domain.Transaction;
 import com.virtualcard.transaction.domain.TransactionStatus;
 import com.virtualcard.transaction.domain.TransactionType;
 import java.util.UUID;
-import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-/**
- * Records a new card's initial balance in the ledger, so the card feature does not need to know about the ledger.
- *
- * <p>Runs inside the {@code publishEvent} call of the transaction that creates the card, so the card and its ledger
- * row commit together or not at all. Do not make it asynchronous or move it after the commit. MANDATORY rejects an
- * event that is published outside a transaction.
- */
+/** Writes a new card's balance to the ledger. MANDATORY refuses a call outside the card's transaction. */
 @Service
 @Transactional(propagation = Propagation.MANDATORY)
-public class InitialLoadRecorder {
+public class InitialLoadRecorder implements CardLedger {
 
     private final TransactionStore transactions;
 
@@ -28,18 +22,18 @@ public class InitialLoadRecorder {
         this.transactions = transactions;
     }
 
-    @EventListener
-    public void on(CardCreatedEvent event) {
+    @Override
+    public void recordInitialLoad(Card card) {
         // Ledger amounts must be positive. Without a row, the ledger still sums to the zero balance.
-        if (event.initialBalance().isPositive()) {
+        if (card.balance().isPositive()) {
             transactions.insert(new Transaction(
                     UUID.randomUUID(),
-                    event.cardId(),
+                    card.id(),
                     TransactionType.INITIAL_LOAD,
-                    event.initialBalance(),
+                    card.balance(),
                     TransactionStatus.SUCCESSFUL,
                     null,
-                    event.createdAt()));
+                    card.createdAt()));
         }
     }
 }

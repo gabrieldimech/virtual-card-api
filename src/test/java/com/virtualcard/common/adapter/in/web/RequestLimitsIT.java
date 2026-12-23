@@ -3,14 +3,10 @@ package com.virtualcard.common.adapter.in.web;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.virtualcard.PostgresTestConfiguration;
-import java.io.ByteArrayInputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
-import java.net.http.HttpRequest.BodyPublishers;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse.BodyHandlers;
-import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -19,7 +15,7 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.TestPropertySource;
 
-/** What MockMvc cannot show, because Tomcat does it: forwarded addresses, path normalisation and chunked bodies. */
+/** What MockMvc cannot show, because Tomcat does it: forwarded addresses and path normalisation. */
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {
@@ -63,22 +59,6 @@ class RequestLimitsIT {
         assertThat(getFrom("203.0.113.3", detour)).isEqualTo(429);
     }
 
-    @Test
-    void chunkedBodyIsLimitedWhileItIsRead() throws Exception {
-        String body = "{\"cardholderName\":\"" + "a".repeat(17 * 1024) + "\",\"initialBalance\":1}";
-        HttpRequest request = HttpRequest.newBuilder(uri("/api/v1/cards"))
-                .header("X-Api-Key", "chunked")
-                .header("Idempotency-Key", "key-1")
-                .header("Content-Type", "application/json")
-                .POST(BodyPublishers.ofInputStream(
-                        () -> new ByteArrayInputStream(body.getBytes(StandardCharsets.UTF_8))))
-                .build();
-
-        HttpResponse<String> response = http.send(request, BodyHandlers.ofString());
-
-        assertThat(response.statusCode()).as(response.body()).isEqualTo(413);
-        assertThat(response.body()).contains("urn:virtual-card:problem:request-too-large");
-    }
 
     @Nested
     @TestPropertySource(properties = "server.tomcat.remoteip.internal-proxies=192.0.2.1/32")

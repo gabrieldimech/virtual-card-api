@@ -18,11 +18,6 @@ public class JooqAuditLogStore implements AuditLogStore {
         this.dsl = dsl;
     }
 
-    /**
-     * Adds the entry unless its event is already in the log.
-     *
-     * @return whether it was added
-     */
     @Override
     public boolean insertIfAbsent(AuditEntry entry) {
         return dsl.insertInto(AUDIT_LOG)

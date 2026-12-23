@@ -174,8 +174,8 @@ class CardExpiryIT {
         UUID idle = insertCard(CardStatus.ACTIVE, EXPIRES);
 
         transaction.executeWithoutResult(status -> {
-            // A payment that has changed the card but not committed yet
-            assertThat(cards.debitIfAllowed(busy, eur("1"), CREATED)).isPresent();
+            // A payment that holds the card's lock and has not committed yet
+            assertThat(cards.findByIdForUpdate(busy)).isPresent();
             clock.set(EXPIRES);
             assertThat(CompletableFuture.runAsync(job::closeExpiredCards)).succeedsWithin(Duration.ofSeconds(10));
         });

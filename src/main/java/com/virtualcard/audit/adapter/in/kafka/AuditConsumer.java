@@ -25,7 +25,7 @@ import tools.jackson.databind.json.JsonMapper;
 public class AuditConsumer {
 
     /**
-     * What this consumer needs from an {@link com.virtualcard.audit.domain.EventMessage}. Separate from that class,
+     * What this consumer needs from an {@link com.virtualcard.audit.adapter.out.kafka.EventMessage}. Separate from that class,
      * as it would be in another service.
      */
     private record Message(

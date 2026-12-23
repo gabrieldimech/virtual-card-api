@@ -84,22 +84,22 @@ class PaymentServiceTest {
     }
 
     @Test
-    void approvedSpendRecordsSuccessfulRow() {
-        when(cards.debitIfAllowed(CARD_ID, AMOUNT, NOW)).thenReturn(Optional.of(eur("70.00")));
+    void approvedSpendSavesTheCardAndRecordsSuccessfulRow() {
+        lock(card("100.00", ACTIVE));
 
         assertApproved(runSpend(), TransactionType.SPEND, "70.00");
     }
 
     @Test
-    void approvedTopUpRecordsSuccessfulRow() {
-        when(cards.creditIfAllowed(CARD_ID, AMOUNT, NOW)).thenReturn(Optional.of(eur("130.00")));
+    void approvedTopUpSavesTheCardAndRecordsSuccessfulRow() {
+        lock(card("100.00", ACTIVE));
 
         assertApproved(runTopUp(), TransactionType.TOP_UP, "130.00");
     }
 
     @Test
     void spendWithoutFundsIsDeclined() {
-        refuseUpdateThenRead(card("29.99", ACTIVE));
+        lock(card("29.99", ACTIVE));
 
         assertDeclined(runSpend(), TransactionType.SPEND, DeclineReason.INSUFFICIENT_FUNDS);
     }
@@ -107,33 +107,21 @@ class PaymentServiceTest {
     @ParameterizedTest
     @EnumSource(value = CardStatus.class, names = "ACTIVE", mode = EnumSource.Mode.EXCLUDE)
     void spendOnInactiveCardIsDeclinedEvenWithoutFunds(CardStatus status) {
-        refuseUpdateThenRead(card("0.00", status));
+        lock(card("0.00", status));
 
         assertDeclined(runSpend(), TransactionType.SPEND, DeclineReason.CARD_NOT_ACTIVE);
     }
 
     @Test
     void topUpOnInactiveCardIsDeclined() {
-        refuseUpdateThenRead(card("100.00", BLOCKED));
+        lock(card("100.00", BLOCKED));
 
         assertDeclined(runTopUp(), TransactionType.TOP_UP, DeclineReason.CARD_NOT_ACTIVE);
     }
 
     @Test
-    void refusedPaymentStaysDeclinedIfTheCardChangedBeforeItWasRead() {
-        refuseUpdateThenRead(card("1000.00", ACTIVE));
-
-        assertThat(runSpend().result())
-                .isInstanceOfSatisfying(PaymentResult.Declined.class, declined -> assertThat(declined.reason())
-                        .isEqualTo(DeclineReason.INSUFFICIENT_FUNDS));
-        assertThat(runTopUp().result())
-                .isInstanceOfSatisfying(PaymentResult.Declined.class, declined -> assertThat(declined.reason())
-                        .isEqualTo(DeclineReason.CARD_NOT_ACTIVE));
-    }
-
-    @Test
     void unknownCardThrowsAndRecordsNothing() {
-        when(cards.findById(CARD_ID)).thenReturn(Optional.empty());
+        when(cards.findByIdForUpdate(CARD_ID)).thenReturn(Optional.empty());
 
         assertThatExceptionOfType(CardNotFoundException.class).isThrownBy(this::runSpend);
         assertThatExceptionOfType(CardNotFoundException.class).isThrownBy(this::runTopUp);
@@ -186,12 +174,12 @@ class PaymentServiceTest {
         assertThat(capturedHash(KEY, IdempotentOperation.TOP_UP)).isNotEqualTo(original);
     }
 
-    private void refuseUpdateThenRead(Card card) {
-        // Unstubbed conditional updates return Optional.empty()
-        when(cards.findById(CARD_ID)).thenReturn(Optional.of(card));
+    private void lock(Card card) {
+        when(cards.findByIdForUpdate(CARD_ID)).thenReturn(Optional.of(card));
     }
 
     private void assertApproved(IdempotentOutcome<PaymentResult> outcome, TransactionType type, String newBalance) {
+        verify(cards).update(card(newBalance, ACTIVE));
         verify(transactions).insert(ledgerRow.capture());
         Transaction row = ledgerRow.getValue();
         verify(events).publishEvent(new PaymentRecordedEvent(row));
@@ -205,6 +193,7 @@ class PaymentServiceTest {
 
     private void assertDeclined(
             IdempotentOutcome<PaymentResult> outcome, TransactionType type, DeclineReason reason) {
+        verify(cards, never()).update(any());
         verify(transactions).insert(ledgerRow.capture());
         Transaction row = ledgerRow.getValue();
         verify(events).publishEvent(new PaymentRecordedEvent(row));

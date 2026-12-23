@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 /** @param expiresAt the card cannot be used from this moment on */
 public record Card(
@@ -49,22 +50,19 @@ public record Card(
      * another currency, then anything the card type's rules decline, and only then are funds checked. Expiry comes
      * first, so the reason is the same before and after the expiry job closes the card.
      *
+     * <p>Call it on a card read with its lock held, so the result is still true when it is saved.
+     *
      * @throws IllegalArgumentException if the amount is not positive
      */
     public BalanceChange debit(Money amount, Instant now) {
         Money debit = amount.requirePositive();
-        DeclineReason refused = refusal(debit, now);
-        if (refused != null) {
-            return new BalanceChange.Declined(refused);
-        }
-        Optional<DeclineReason> byType = type.declinesSpend(debit);
-        if (byType.isPresent()) {
-            return new BalanceChange.Declined(byType.get());
-        }
-        if (balance.isLessThan(debit)) {
-            return new BalanceChange.Declined(DeclineReason.INSUFFICIENT_FUNDS);
-        }
-        return new BalanceChange.Approved(balance.minus(debit));
+        return decide(
+                refusal(debit, now)
+                        .or(() -> type.declinesSpend(this, debit))
+                        .or(() -> balance.isLessThan(debit)
+                                ? Optional.of(DeclineReason.INSUFFICIENT_FUNDS)
+                                : Optional.empty()),
+                () -> changed(balance.minus(debit), type.statusAfterSpend(status), now));
     }
 
     /**
@@ -75,28 +73,47 @@ public record Card(
      */
     public BalanceChange credit(Money amount, Instant now) {
         Money credit = amount.requirePositive();
-        DeclineReason refused = refusal(credit, now);
-        if (refused != null) {
-            return new BalanceChange.Declined(refused);
-        }
-        Optional<DeclineReason> byType = type.declinesTopUp(credit);
-        if (byType.isPresent()) {
-            return new BalanceChange.Declined(byType.get());
-        }
-        return new BalanceChange.Approved(balance.plus(credit));
+        return decide(
+                refusal(credit, now).or(() -> type.declinesTopUp(this, credit)),
+                () -> changed(balance.plus(credit), status, now));
     }
 
-    /** @return why any payment of this amount is refused now, or null if it may go ahead */
-    private DeclineReason refusal(Money amount, Instant now) {
+    /**
+     * Returns the card in the target status. Asking for the current status changes nothing.
+     *
+     * @throws InvalidStatusTransitionException if the transition is not allowed
+     */
+    public Card changeStatus(CardStatus target, Instant now) {
+        Objects.requireNonNull(target, "target must not be null");
+        if (target == status) {
+            return this;
+        }
+        if (!status.canTransitionTo(target)) {
+            throw new InvalidStatusTransitionException(status, target);
+        }
+        return changed(balance, target, now);
+    }
+
+    private static BalanceChange decide(Optional<DeclineReason> declined, Supplier<Card> approved) {
+        return declined.<BalanceChange>map(BalanceChange.Declined::new)
+                .orElseGet(() -> new BalanceChange.Approved(approved.get()));
+    }
+
+    /** Why any payment of this amount is refused now, whatever the card's type. */
+    private Optional<DeclineReason> refusal(Money amount, Instant now) {
         if (isExpired(now)) {
-            return DeclineReason.CARD_EXPIRED;
+            return Optional.of(DeclineReason.CARD_EXPIRED);
         }
         if (status != CardStatus.ACTIVE) {
-            return DeclineReason.CARD_NOT_ACTIVE;
+            return Optional.of(DeclineReason.CARD_NOT_ACTIVE);
         }
         if (!amount.isIn(currency())) {
-            return DeclineReason.CURRENCY_MISMATCH;
+            return Optional.of(DeclineReason.CURRENCY_MISMATCH);
         }
-        return null;
+        return Optional.empty();
+    }
+
+    private Card changed(Money newBalance, CardStatus newStatus, Instant now) {
+        return new Card(id, cardholderName, type, newBalance, newStatus, createdAt, now, expiresAt);
     }
 }
