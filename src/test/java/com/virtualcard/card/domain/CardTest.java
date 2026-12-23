@@ -19,6 +19,7 @@ import com.virtualcard.card.domain.BalanceChange.Declined;
 import com.virtualcard.common.domain.CurrencyCode;
 import com.virtualcard.common.domain.Money;
 import java.time.Instant;
+import java.time.Period;
 import java.util.UUID;
 import java.util.function.Function;
 import org.assertj.core.api.ThrowingConsumer;
@@ -38,6 +39,20 @@ class CardTest {
 
     @Nested
     class Creation {
+
+        @Test
+        void issuesAnActiveCardThatExpiresAfterItsValidity() {
+            Card issued = Card.issue("Test Cardholder", CardType.STANDARD, eur("10"), Period.ofYears(3), CREATED);
+
+            assertThat(issued)
+                    .isEqualTo(new Card(
+                            issued.id(), "Test Cardholder", CardType.STANDARD, eur("10"), ACTIVE, CREATED, CREATED, EXPIRES));
+        }
+
+        @Test
+        void toStringLeavesOutTheCardholderName() {
+            assertThat(card("10", ACTIVE).toString()).contains(ID.toString()).doesNotContain("Test Cardholder");
+        }
 
         @Test
         void allowsZeroBalanceAndNormalisesScale() {

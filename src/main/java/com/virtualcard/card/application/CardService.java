@@ -13,7 +13,6 @@ import com.virtualcard.idempotency.domain.IdempotentOperation;
 import com.virtualcard.idempotency.domain.RequestHash;
 import java.time.Clock;
 import java.time.Instant;
-import java.time.ZoneOffset;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -94,17 +93,8 @@ public class CardService {
 
     private IdempotentOutcome<Card> insertCard(CreateCardCommand command) {
         Instant now = clock.instant();
-        Instant expiresAt =
-                now.atOffset(ZoneOffset.UTC).plus(expiry.validity()).toInstant();
-        Card card = new Card(
-                UUID.randomUUID(),
-                command.cardholderName(),
-                command.type(),
-                command.initialBalance(),
-                CardStatus.ACTIVE,
-                now,
-                now,
-                expiresAt);
+        Card card = Card.issue(
+                command.cardholderName(), command.type(), command.initialBalance(), expiry.validity(), now);
         cards.insert(card);
         ledger.recordInitialLoad(card);
         events.publishEvent(new CardCreatedEvent(card.id(), card.type(), card.balance(), now));

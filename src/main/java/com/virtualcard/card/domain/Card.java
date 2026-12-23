@@ -3,10 +3,11 @@ package com.virtualcard.card.domain;
 import com.virtualcard.common.domain.CurrencyCode;
 import com.virtualcard.common.domain.Money;
 import java.time.Instant;
+import java.time.Period;
+import java.time.ZoneOffset;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.function.Supplier;
 
 /** @param expiresAt the card cannot be used from this moment on */
 public record Card(
@@ -36,6 +37,14 @@ public record Card(
         }
     }
 
+    /** Creates a new ACTIVE card that expires once the validity period, counted in UTC, has passed. */
+    public static Card issue(
+            String cardholderName, CardType type, Money initialBalance, Period validity, Instant now) {
+        Instant expiresAt = now.atOffset(ZoneOffset.UTC).plus(validity).toInstant();
+        return new Card(
+                UUID.randomUUID(), cardholderName, type, initialBalance, CardStatus.ACTIVE, now, now, expiresAt);
+    }
+
     /** The card holds money in one currency, set when it is created. */
     public CurrencyCode currency() {
         return balance.currency();
@@ -55,14 +64,15 @@ public record Card(
      * @throws IllegalArgumentException if the amount is not positive
      */
     public BalanceChange debit(Money amount, Instant now) {
-        Money debit = amount.requirePositive();
-        return decide(
-                refusal(debit, now)
-                        .or(() -> type.declinesSpend(this, debit))
-                        .or(() -> balance.isLessThan(debit)
-                                ? Optional.of(DeclineReason.INSUFFICIENT_FUNDS)
-                                : Optional.empty()),
-                () -> changed(balance.minus(debit), type.statusAfterSpend(status), now));
+        amount.requirePositive();
+        Optional<DeclineReason> refusal = refusal(amount, now).or(() -> type.declinesSpend(this, amount));
+        if (refusal.isPresent()) {
+            return new BalanceChange.Declined(refusal.get());
+        }
+        if (balance.isLessThan(amount)) {
+            return new BalanceChange.Declined(DeclineReason.INSUFFICIENT_FUNDS);
+        }
+        return new BalanceChange.Approved(changed(balance.minus(amount), type.statusAfterSpend(status), now));
     }
 
     /**
@@ -72,10 +82,12 @@ public record Card(
      * @throws IllegalArgumentException if the amount is not positive
      */
     public BalanceChange credit(Money amount, Instant now) {
-        Money credit = amount.requirePositive();
-        return decide(
-                refusal(credit, now).or(() -> type.declinesTopUp(this, credit)),
-                () -> changed(balance.plus(credit), status, now));
+        amount.requirePositive();
+        Optional<DeclineReason> refusal = refusal(amount, now).or(() -> type.declinesTopUp(this, amount));
+        if (refusal.isPresent()) {
+            return new BalanceChange.Declined(refusal.get());
+        }
+        return new BalanceChange.Approved(changed(balance.plus(amount), status, now));
     }
 
     /**
@@ -94,9 +106,11 @@ public record Card(
         return changed(balance, target, now);
     }
 
-    private static BalanceChange decide(Optional<DeclineReason> declined, Supplier<Card> approved) {
-        return declined.<BalanceChange>map(BalanceChange.Declined::new)
-                .orElseGet(() -> new BalanceChange.Approved(approved.get()));
+    /** Leaves out the cardholder's name, so logging a card never exposes it. */
+    @Override
+    public String toString() {
+        return "Card[id=" + id + ", type=" + type + ", balance=" + balance + ", status=" + status + ", createdAt="
+                + createdAt + ", updatedAt=" + updatedAt + ", expiresAt=" + expiresAt + "]";
     }
 
     /** Why any payment of this amount is refused now, whatever the card's type. */

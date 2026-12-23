@@ -18,9 +18,8 @@ import com.virtualcard.transaction.domain.TransactionType;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.UUID;
-import java.util.function.Function;
-import java.util.function.Supplier;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 
@@ -66,13 +65,7 @@ public class PaymentService {
      *     request
      */
     public PaymentResult spend(UUID cardId, Money amount, String idempotencyKey) {
-        Money debit = amount.requirePositive();
-        return execute(
-                idempotencyKey,
-                IdempotentOperation.SPEND,
-                cardId,
-                debit,
-                () -> apply(cardId, TransactionType.SPEND, debit, card -> card.debit(debit, clock.instant())));
+        return pay(cardId, amount, idempotencyKey, IdempotentOperation.SPEND, TransactionType.SPEND, Card::debit);
     }
 
     /**
@@ -85,55 +78,76 @@ public class PaymentService {
      *     request
      */
     public PaymentResult topUp(UUID cardId, Money amount, String idempotencyKey) {
-        Money credit = amount.requirePositive();
-        return execute(
-                idempotencyKey,
-                IdempotentOperation.TOP_UP,
-                cardId,
-                credit,
-                () -> apply(cardId, TransactionType.TOP_UP, credit, card -> card.credit(credit, clock.instant())));
+        return pay(cardId, amount, idempotencyKey, IdempotentOperation.TOP_UP, TransactionType.TOP_UP, Card::credit);
     }
 
-    /** The timer covers the whole call, including the commit, for every outcome: replays and failures too. */
-    private PaymentResult execute(
-            String key,
-            IdempotentOperation operation,
+    /**
+     * Processes the payment once per key, in one transaction. The timer covers the whole call, including the commit,
+     * for every outcome: replays and failures too.
+     */
+    private PaymentResult pay(
             UUID cardId,
             Money amount,
-            Supplier<IdempotentOutcome<PaymentResult>> action) {
+            String key,
+            IdempotentOperation operation,
+            TransactionType type,
+            CardDecision decision) {
+        amount.requirePositive();
         String requestHash = RequestHash.of(operation, cardId, amount);
-        return Timer.builder("card.transaction.duration")
-                .description("Time to process a spend or top-up, including the commit")
-                .tag("type", operation.name())
-                .register(meters)
-                .record(() -> idempotency.execute(key, operation, requestHash, PaymentResult.class, action));
+        return timer(operation)
+                .record(() -> idempotency.execute(
+                        key,
+                        operation,
+                        requestHash,
+                        PaymentResult.class,
+                        () -> process(cardId, amount, type, decision)));
     }
 
-    /** Locks the card, lets it decide, then saves the card if approved and the ledger row either way. */
-    private IdempotentOutcome<PaymentResult> apply(
-            UUID cardId, TransactionType type, Money amount, Function<Card, BalanceChange> change) {
+    /** Locks the card, lets it decide, then records the outcome. The lock is held until the transaction ends. */
+    private IdempotentOutcome<PaymentResult> process(
+            UUID cardId, Money amount, TransactionType type, CardDecision decision) {
         Card card = cards.findByIdForUpdate(cardId).orElseThrow(() -> new CardNotFoundException(cardId));
-        return switch (change.apply(card)) {
-            case BalanceChange.Approved approved -> {
-                cards.update(approved.card());
-                Transaction successful = record(cardId, type, amount, TransactionStatus.SUCCESSFUL, null);
-                yield new IdempotentOutcome<>(
-                        new PaymentResult.Approved(successful, approved.card().balance()), CREATED, successful.id());
-            }
-            case BalanceChange.Declined declined -> {
-                Transaction row = record(cardId, type, amount, TransactionStatus.DECLINED, declined.reason());
-                yield new IdempotentOutcome<>(
-                        new PaymentResult.Declined(declined.reason(), row.id()), UNPROCESSABLE_CONTENT, row.id());
-            }
+        return switch (decision.decide(card, amount, clock.instant())) {
+            case BalanceChange.Approved(Card updated) -> approve(updated, amount, type);
+            case BalanceChange.Declined(DeclineReason reason) -> decline(cardId, amount, type, reason);
         };
     }
 
+    private IdempotentOutcome<PaymentResult> approve(Card updated, Money amount, TransactionType type) {
+        cards.update(updated);
+        Transaction transaction = record(updated.id(), amount, type, TransactionStatus.SUCCESSFUL, null);
+        return new IdempotentOutcome<>(
+                new PaymentResult.Approved(transaction, updated.balance()), CREATED, transaction.id());
+    }
+
+    /** The card is unchanged, but the decline still goes in the ledger. */
+    private IdempotentOutcome<PaymentResult> decline(
+            UUID cardId, Money amount, TransactionType type, DeclineReason reason) {
+        Transaction transaction = record(cardId, amount, type, TransactionStatus.DECLINED, reason);
+        return new IdempotentOutcome<>(
+                new PaymentResult.Declined(reason, transaction.id()), UNPROCESSABLE_CONTENT, transaction.id());
+    }
+
+    /** Adds the ledger row and announces it. */
     private Transaction record(
-            UUID cardId, TransactionType type, Money amount, TransactionStatus status, DeclineReason reason) {
+            UUID cardId, Money amount, TransactionType type, TransactionStatus status, DeclineReason reason) {
         Transaction transaction =
                 new Transaction(UUID.randomUUID(), cardId, type, amount, status, reason, clock.instant());
         transactions.insert(transaction);
         events.publishEvent(new PaymentRecordedEvent(transaction));
         return transaction;
+    }
+
+    private Timer timer(IdempotentOperation operation) {
+        return Timer.builder("card.transaction.duration")
+                .description("Time to process a spend or top-up, including the commit")
+                .tag("type", operation.name())
+                .register(meters);
+    }
+
+    /** How the card answers a payment: {@link Card#debit} or {@link Card#credit}. */
+    @FunctionalInterface
+    private interface CardDecision {
+        BalanceChange decide(Card card, Money amount, Instant now);
     }
 }
