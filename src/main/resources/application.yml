@@ -14,7 +14,7 @@ spring:
     name: virtual-card-api
   datasource:
     hikari:
-      # Per application instance. Chosen with a load test (load-test/README.md): from 10 to 40, payments per second grew almost in
+      # Per application instance. Chosen with a load test (README, Scaling): from 10 to 40, payments per second grew almost in
       # step; 60 added little more. PostgreSQL accepts 100 connections by default, so two instances still fit.
       maximum-pool-size: 40
       # Fail soon rather than queue for the default 30 s when the database cannot keep up

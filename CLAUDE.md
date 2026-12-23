@@ -1,12 +1,11 @@
 # CLAUDE.md
 
-Virtual card issuance API. The step-by-step plan and settled design decisions are in `docs/PLAN.md`.
+Virtual card issuance API.
 
 ## Workflow
 
-- Implement only the step the user names from `docs/PLAN.md`. Do not start later steps or add their dependencies early.
-- Never commit. Leave changes in the working tree for the user to review and commit, even though the plan lists a commit message for each step.
-- After each step, update `README.md` so its run and test instructions match the current state of the repo.
+- Never commit. Leave changes in the working tree for the user to review and commit.
+- After each change, update `README.md` so its run and test instructions match the current state of the repo.
 
 ## Stack
 

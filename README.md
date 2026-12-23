@@ -1,36 +1,30 @@
 # Virtual card API
 
-REST service for issuing virtual cards: create, top up, spend, block and close, with a full transaction history. Built with Java 21, Spring Boot, jOOQ, Flyway, PostgreSQL and Kafka.
+A REST service for issuing virtual cards. You can create a card, top it up, spend from it, block or close it, and see its transaction history. It's built with Java 21, Spring Boot, jOOQ, Flyway, PostgreSQL and Kafka.
 
-**Using it:** [Run](#run) · [API](#api) · [Behaviour](#behaviour) · [Test](#test)
-
-**How and why:** [Code structure](#code-structure) · [Design choices](#design-choices) · [Scaling](#scaling) · [Future enhancements](#future-enhancements-and-extensions) · [Time trade-offs](#time-trade-offs) · [Learning strategy](#learning-strategy)
-
-[TESTING.md](TESTING.md) maps each requirement to the tests that prove it. [docs/PLAN.md](docs/PLAN.md) is the plan the work followed. Where they differ, this README describes the code as it is.
+[Run](#run) · [API](#api) · [Behaviour](#behaviour) · [Testing](#testing) · [Code structure](#code-structure) · [Design choices](#design-choices) · [Scaling](#scaling) · [Evolution](#evolution) · [Time trade-offs](#time-trade-offs) · [Learning strategy](#learning-strategy)
 
 ## Run
 
-Needs JDK 21 and Docker with Compose. Docker must be running for every build, because the jOOQ classes are generated from the Flyway migrations on a real PostgreSQL. Ports used: 8080, 5432, 9092, 8081, 9090 and 3000.
+You need JDK 21 and Docker. Docker has to be running for any build, even `./mvnw test`, because the jOOQ classes are generated from the Flyway migrations against a real PostgreSQL.
 
 ```bash
 docker compose up -d --wait   # PostgreSQL, Kafka, Prometheus, Grafana, Kafka UI
-./mvnw spring-boot:run        # the application, with the local profile
+./mvnw spring-boot:run        # starts the app with the local profile
 
-# Optional: about 30 requests per second for 10 minutes, to watch in Grafana
-docker run --rm -i --network host grafana/k6:2.4.0 run - < load-test/smoke.js
+# Optional: a light, steady load so the Grafana dashboards have something to show
+docker run --rm -i --network host grafana/k6:2.4.0 run - < monitoring/smoke.js
 ```
 
-On Docker Desktop, turn on host networking or pass `-e BASE_URL=http://host.docker.internal:8080` to k6. If port 8080 is taken, add `-Dspring-boot.run.arguments=--server.port=8090`. The packaged jar has no default profile, so give it a datasource and `spring.kafka.bootstrap-servers`.
+Once it's up:
 
-| Tool | URL |
-|---|---|
-| Swagger UI | http://localhost:8080/swagger-ui/index.html |
-| Health and metrics | http://localhost:8080/actuator/health, `/actuator/prometheus` |
-| Grafana dashboard (no login) | http://localhost:3000 |
-| Prometheus | http://localhost:9090 |
-| Kafka UI | http://localhost:8081 |
+- Swagger UI: http://localhost:8080/swagger-ui/index.html
+- Grafana: http://localhost:3000
+- Prometheus: http://localhost:9090
+- Kafka UI: http://localhost:8081
+- Metrics: http://localhost:8080/actuator/prometheus
 
-`docker compose down` stops everything; add `-v` to delete the data.
+`docker compose down -v` stops everything and wipes the data.
 
 ## API
 
@@ -43,151 +37,132 @@ On Docker Desktop, turn on host networking or pass `-e BASE_URL=http://host.dock
 | `POST /api/v1/cards/{id}/top-ups` | Top up | Required |
 | `GET /api/v1/cards/{id}/transactions?page=0&size=20` | History, newest first | |
 
+With the app running, you can paste this into a terminal to try the main flows:
+
 ```bash
-curl -i localhost:8080/api/v1/cards -H 'Content-Type: application/json' -H "Idempotency-Key: $(uuidgen)" \
-  -d '{"cardholderName": "Jane Doe", "initialBalance": 100.00, "currency": "EUR"}'
-CARD=<id from the response>
+API=localhost:8080/api/v1/cards
+JSON='Content-Type: application/json'
 
-# Run it twice with the same key: same response, charged once
+# Create a card and keep its id
+CARD=$(curl -s $API -H "$JSON" -H "Idempotency-Key: $(uuidgen)" \
+  -d '{"cardholderName": "Jane Doe", "initialBalance": 100.00, "currency": "EUR"}' | grep -o '"id":"[^"]*"' | cut -d'"' -f4)
+
+# Spend twice with the same key: the second call replays the first, and the card is charged once
 KEY=$(uuidgen)
-curl -i localhost:8080/api/v1/cards/$CARD/spend -H 'Content-Type: application/json' -H "Idempotency-Key: $KEY" \
-  -d '{"amount": 30.25, "currency": "EUR"}'
+curl -siw '\n' $API/$CARD/spend -H "$JSON" -H "Idempotency-Key: $KEY" -d '{"amount": 30.25, "currency": "EUR"}'
+curl -siw '\n' $API/$CARD/spend -H "$JSON" -H "Idempotency-Key: $KEY" -d '{"amount": 30.25, "currency": "EUR"}'
 
-curl -i -X PATCH localhost:8080/api/v1/cards/$CARD/status -H 'Content-Type: application/json' -d '{"status": "BLOCKED"}'
-curl "localhost:8080/api/v1/cards/$CARD/transactions"
+# Block the card, then try to spend: declined with 422 CARD_NOT_ACTIVE
+curl -siw '\n' -X PATCH $API/$CARD/status -H "$JSON" -d '{"status": "BLOCKED"}'
+curl -siw '\n' $API/$CARD/spend -H "$JSON" -H "Idempotency-Key: $(uuidgen)" -d '{"amount": 5.00, "currency": "EUR"}'
+
+# Balance (69.75) and history, including the declined spend
+curl -sw '\n' $API/$CARD
+curl -sw '\n' $API/$CARD/transactions
 ```
 
-Errors use the RFC 9457 problem format:
+Errors come back as RFC 9457 problem details:
 
-| Status | Meaning |
+| Status | When |
 |---|---|
-| 400 | Invalid request or missing `Idempotency-Key` |
+| 400 | Invalid request |
 | 404 | Unknown card |
-| 409 | Key already used for a different request, or status change not allowed |
-| 413 | Request body over 16 KB |
-| 422 | Payment declined: `INSUFFICIENT_FUNDS`, `CARD_NOT_ACTIVE`, `CARD_EXPIRED`, `CURRENCY_MISMATCH` or `TOP_UP_NOT_ALLOWED`. The response names the reason and the declined transaction, which is kept in the history |
-| 429 | Too many requests; `Retry-After` says when to try again |
+| 409 | Idempotency key reused for a different request, or a status change that isn't allowed |
+| 413 | Body over 16 KB |
+| 422 | Payment declined: `INSUFFICIENT_FUNDS`, `CARD_NOT_ACTIVE`, `CARD_EXPIRED`, `CURRENCY_MISMATCH` or `TOP_UP_NOT_ALLOWED`. The declined transaction still shows up in the history |
+| 429 | Rate limited, with a `Retry-After` header |
 
-Amounts have at most two decimal places and at most 10,000 per request by default (`virtual-card.limits`). History pages hold 20 transactions unless the request asks for up to 100 (`virtual-card.history`). All settings are in `application.yml`.
+Amount limits and page sizes can be changed in `application.yml`.
 
 ## Behaviour
 
-**Idempotency.** Creating a card, spending and topping up need an `Idempotency-Key` of up to 255 characters. The same key with the same request returns the original result, including a decline, even if the card has changed since. The same key with a different request, or on another card, is a 409. A key belongs to one operation. Invalid requests, unknown cards and server errors leave the key unused. Of simultaneous duplicates, the primary key lets one win and the others return its result. Keys do not expire yet (see [Time trade-offs](#time-trade-offs)).
+**Idempotency.** Sending the same key with the same request gives back the original result, even if it was a decline. The same key with a different request, or on a different card, gets a 409. If a request fails, the key isn't used up and can be retried.
 
-**Currency.** Each card holds one currency, `EUR`, `USD` or `GBP`, chosen when it is created (default `EUR`). A payment in another currency is declined with `CURRENCY_MISMATCH`. There are no exchange rates.
+**Currency.** Each card holds a single currency (`EUR`, `USD` or `GBP`). A payment in any other currency is declined. There's no currency conversion.
 
-**Card types.** A card is `STANDARD` unless the request names another `type`:
+**Card types.** Cards are `STANDARD` by default. A `SINGLE_USE` card has to be funded when it's created, can't be topped up, and closes on its first approved spend. Each type is made up of `CardRule`s, and `JooqCardStore` turns those rules into conditions on the payment UPDATE, so they still hold when requests race each other.
 
-| Type | Rules | Behaviour |
+**Expiry.** Cards expire three years after creation. Payments are declined from that moment, and an hourly job closes expired cards, using `SKIP LOCKED` so several instances don't trip over each other.
+
+**Rate limiting.** Limits apply per `X-Api-Key`, or per IP when there's no key. All keys from one IP also share a higher limit. Oversized bodies and slow connections are rejected.
+
+**Audit.** Every card creation and payment, including declines, is written to an outbox table in the same transaction. A publisher sends these events to the Kafka topic `card-events`, keyed by card id, and a consumer writes them to `audit_log`. Messages that can't be processed go to `card-events-dlt`. If Kafka is down, payments carry on and the events wait in the outbox.
+
+**Observability.** Every response gets an `X-Request-Id`, which also appears on its log lines. Logs are JSON and never include cardholder names. The business metrics are `cards_total`, `card_transactions_total`, `card_transaction_duration_seconds` and `idempotent_replays_total`, and they're only counted once the transaction commits.
+
+## Testing
+
+```bash
+./mvnw test     # unit and web slice tests (*Test)
+./mvnw verify   # also runs the integration tests (*IT), with PostgreSQL and Kafka in Testcontainers
+```
+
+What worries me most in a service like this is money: a wrong balance, a double charge, or a history that doesn't add up. So most of the tests run real transactions and real concurrency against a real PostgreSQL. I only used mocks for logic that doesn't touch the database.
+
+| Layer | What it checks | Examples |
 |---|---|---|
-| `STANDARD` | none | Any number of spends and top-ups |
-| `SINGLE_USE` | `NoTopUps`, `ClosesAfterSpend` | Must be created with funds and cannot be topped up. Its first approved spend closes it in the same statement, so of 20 simultaneous spends exactly one is approved |
+| Unit | Domain rules, and use cases with their ports mocked | `CardTest`, `MoneyTest`, `PaymentServiceTest` |
+| Web slice | Validation, status codes, error format, rate limits | `CardControllerTest`, `RateLimitFilterTest` |
+| Persistence | Each port's contract against the real schema | `JooqCardStoreIT`, `JooqTransactionStoreIT` |
+| Integration | Commits, rollbacks, constraints, concurrency | `PaymentServiceIT`, `CardServiceIT`, `SchemaIT`, `CardExpiryIT` |
+| HTTP and Kafka | The running app, publishing, consuming, outages | `VirtualCardApiIT`, `ObservabilityIT`, `KafkaOutageIT` |
 
-A type is a list of `CardRule`s. Each rule overrides only the hooks it needs: `declinesSpend`, `declinesTopUp`, `statusAfterSpend` and `requiresInitialBalance`. A hook sees the payment, never the card, so `JooqCardStore` evaluates the rules for every type before the UPDATE and filters on the type column (`type NOT IN (...)`, `CASE WHEN type IN (...) THEN 'CLOSED'`). The rules stay part of the single conditional UPDATE, and the SQL cannot drift from the Java.
+The main business rules and how they're tested:
 
-- **A type made of existing rules** is one enum constant, and its name in the `ck_card_type` constraint in a new migration.
-- **A rule that depends only on the payment,** such as a cap per spend, is one `CardRule` record, a decline reason and its message. No SQL changes.
-- **A rule that needs data per card,** such as a merchant lock, needs a column and its own condition in the spend UPDATE. Rules that add up over time, such as a monthly limit, need their own design for concurrency.
+- **The balance never goes negative.** 100 spends are fired at once at a card with funds for 50. Exactly 50 go through and the balance ends at zero. There's also a `CHECK` constraint as a last line of defence, tested in `SchemaIT`.
+- **Payments are idempotent.** 20 simultaneous requests with the same key charge the card once, and all 20 get the same response. Card creation is tested the same way.
+- **Only active cards can be used.** Blocked, closed and expired cards are declined, and the UPDATE leaves them untouched.
+- **Single-use cards really are single use.** Out of 20 simultaneous spends, exactly one is approved.
+- **The books balance.** After every concurrency test, `LedgerReconciler` checks that each card's balance equals the sum of its ledger. A failure halfway through a payment rolls back everything.
+- **Audit events.** An event is saved only if its change commits, and events reach Kafka in order. Payments keep working through a Kafka outage, and the events are sent once it's back. Kafka can deliver the same event twice, so the consumer ignores an event id it has already stored.
+- **Expiry.** The tests move the clock forward rather than waiting.
 
-**Expiry.** A card expires three years after it is created. From then on payments are declined with `CARD_EXPIRED`, and an hourly job closes expired cards in batches (`virtual-card.expiry`). Instances skip each other's cards with `SKIP LOCKED`.
-
-**Rate limiting.** Each client may send 100 requests at once and 50 per second after that, identified by `X-Api-Key` or else its IP address. All keys from one IP also share a limit ten times higher, because keys are not checked. Bodies over 16 KB are refused and slow connections are closed. `/actuator/health` is not limited. Behind a proxy, add it to `server.tomcat.remoteip.internal-proxies`, so `X-Forwarded-For` is trusted only from there.
-
-**Audit events.** Each new card, spend and top-up, declined ones included, writes an event to `outbox_event` in the same transaction. `OutboxPublisher` sends it to the Kafka topic `card-events`, keyed by card id, at least once and in order per card. Payments do not depend on Kafka: while it is down, events wait in the outbox. `AuditConsumer` writes each event once to `audit_log`; messages it cannot process go to `card-events-dlt`. Events contain no cardholder names. Watch them in Kafka UI, or:
-
-```bash
-docker compose exec postgres psql -U virtualcard -c 'SELECT occurred_at, event_type, payload FROM audit_log ORDER BY occurred_at DESC LIMIT 10'
-```
-
-**Logs and metrics.** Every response has an `X-Request-Id`, also on each of its log lines. Logs are JSON outside the `local` profile, and never contain cardholder names. Business metrics, counted only after commit:
-
-| Metric (Prometheus name) | Tags |
-|---|---|
-| `cards_total` | |
-| `card_transactions_total` | `type`, `status`, `reason` |
-| `card_transaction_duration_seconds` | `type` |
-| `idempotent_replays_total` | `operation` |
-
-Spring Boot adds HTTP, connection pool, Kafka and JVM metrics. The Grafana dashboard (`monitoring/`) shows request rates and latency, payment outcomes, pool usage, event throughput and the JVM.
-
-## Test
-
-```bash
-./mvnw test     # unit tests (*Test)
-./mvnw verify   # unit and integration tests (*IT), with PostgreSQL and Kafka in Testcontainers
-```
-
-Docker Compose does not need to be running. [TESTING.md](TESTING.md) explains the test layers and which test proves which rule.
+What isn't tested: repeatable load or endurance runs, multiple running instances, database failover, and code coverage.
 
 ## Code structure
 
-One Maven module, one package per feature, each built as **ports and adapters** (hexagonal):
+### Hexagonal architecture
 
-| Package | Responsibility |
-|---|---|
-| `card` | Cards, types and rules, status changes, expiry |
-| `transaction` | Spends, top-ups and the ledger |
-| `idempotency` | Running an action once per key and replaying its result |
-| `audit` | Outbox, Kafka publisher and audit consumer |
-| `observability` | Request ids, business logs and metrics |
-| `common` | Money, error format, request limits, clock |
+The code is organised as ports and adapters (hexagonal architecture). The business logic sits in the middle and knows nothing about HTTP, PostgreSQL or Kafka. Anything technical talks to it through a port, which is an interface the application defines in its own terms, and an adapter implements that port with a specific technology.
 
 ```
- adapter/in                     application                      adapter/out
- ───────────                    ───────────                      ───────────
- web: controllers,   ──▶   use cases (CardService,    ──▶ port ◀── persistence: Jooq*Store
- filters, DTOs              PaymentService,                         kafka: OutboxPublisher
- kafka: AuditConsumer       AuditRecorder, ...)
-                                    │
-                                    ▼
-                                 domain  (Card, CardRule, Money...: no Spring, SQL or Kafka)
+   driving adapters                 the hexagon                     driven adapters
+   ────────────────                 ───────────                     ───────────────
+   REST controllers  ──▶  application (use cases)  ──▶  port  ◀──  jOOQ stores (PostgreSQL)
+   Kafka consumer                    │                              Kafka publisher
+                                     ▼
+                         domain (Card, Money, CardRule...)
 ```
 
-Inside a feature:
+It's a single Maven module with one package per feature (`card`, `transaction`, `idempotency`, `audit`, `observability`, `common`), and each feature has the same layout:
 
-- **`domain`** holds the business rules and imports nothing from Spring, jOOQ or Kafka.
-- **`application`** holds the use cases and their transactions. It depends only on the domain and on its own ports, in `application/port/out`.
-- **`adapter/in/...`** drives the application: HTTP in `adapter/in/web`, Kafka in `adapter/in/kafka`.
-- **`adapter/out/...`** implements the ports: jOOQ in `adapter/out/persistence`, Kafka in `adapter/out/kafka`.
+- `domain` holds the business rules. It doesn't import Spring, jOOQ or Kafka.
+- `application` holds the use cases and owns the transaction boundaries. The ports it needs live in `application/port/out`, for example `CardStore`, `TransactionStore` and `IdempotencyStore`.
+- `adapter/in/web` and `adapter/in/kafka` drive the use cases.
+- `adapter/out/persistence` and `adapter/out/kafka` implement the ports.
 
-Scheduled jobs that are business work, `CardExpiryJob` and `OutboxCleanup`, are use cases in `application`, triggered by Spring's scheduler. `OutboxPublisher` is scheduled too, but only relays events to Kafka, so it is an adapter. `observability` holds only adapters, a request filter and a listener for domain events, so it has no sub-packages.
+Why it fits this service:
 
-| Port (application) | Contract | Adapter |
-|---|---|---|
-| `CardStore` | Its `...IfAllowed` methods check and change atomically; this is the concurrency guarantee | `JooqCardStore` |
-| `TransactionStore` | Append-only ledger: no update or delete | `JooqTransactionStore` |
-| `IdempotencyStore` | Insert fails on a duplicate key, which detects simultaneous duplicates | `JooqIdempotencyStore` |
-| `OutboxStore` | Events locked per batch, one per card, oldest first | `JooqOutboxStore`, read by `OutboxPublisher` (Kafka) |
-| `AuditLogStore` | Each event stored once | `JooqAuditLogStore` |
-| Domain events (Spring's `ApplicationEventPublisher`) | Published inside the transaction | `OutboxWriter`, `InitialLoadRecorder`, and after commit `ActivityListener` |
-| `Clock` | The current time | System clock; tests control it |
+- **The money rules can be tested on their own.** `CardTest` and `PaymentServiceTest` run in milliseconds with no database, because the domain and use cases only see interfaces.
+- **The concurrency guarantee is written into a contract.** `CardStore`'s `...IfAllowed` methods promise to check and change a card in one atomic step. The use cases rely on that promise, `JooqCardStore` keeps it with a conditional UPDATE, and `JooqCardStoreIT` proves it. Another implementation would know exactly what it has to guarantee.
+- **External systems have an obvious place to go.** A card processor or fraud service would be a new port in `application/port/out` and a new adapter, without touching the domain.
+- **Features stay apart.** Dependencies only go one way, `transaction` → `card` → `common`, and the payment use cases read and change cards only through the `CardStore` port. That's also where I'd draw the lines if this were split into services.
 
-Each port has one production adapter today. The ports still matter:
-- **The use cases are tested without a database,** with the ports mocked (`CardServiceTest`, `PaymentServiceTest`, ...).
-- **`transaction` uses `card` through its port,** not through its storage.
-- **Each adapter's integration test proves the contract** (`JooqCardStoreIT` and the others), so another implementation would know what it must guarantee.
+I left out inbound port interfaces. Each controller calls one use case class, so an interface in between would add a layer without separating anything.
 
-There are no inbound port interfaces. With one controller per use case they would add a layer without separating anything.
+### Other patterns
 
-**Adding an external system,** such as a card processor or fraud scoring:
-1. Define what the use case needs as a port in `application/port/out`, in domain terms, for example `PaymentAuthoriser.authorise(cardId, amount)` returning an approval or a decline reason.
-2. Implement it in `adapter/out/<provider>`, translating the provider's model, with a timeout and a fallback decided in advance.
-3. Call it from the use case before the payment transaction, never inside it.
-4. Test the use case with a fake, and the adapter against a stub of the provider, for example WireMock.
-
-Dependencies between features point one way:
-
-```
-common  ◀──  card  ◀──  transaction  ◀──  audit, observability
-              ▲              │
-              └─ idempotency ┘   (used by both)
-```
-
-`card` knows nothing about payments: it publishes `CardCreatedEvent` inside its transaction, and `transaction` records the initial balance from it. `audit` and `observability` only listen to domain events, so nothing depends on them. This is the line a split into services would follow.
+- **Domain events.** When a card is created or a payment is recorded, the use case publishes an event through Spring's `ApplicationEventPublisher`. `OutboxWriter` and `InitialLoadRecorder` handle them inside the same transaction, and `ActivityListener` records metrics only after commit with `@TransactionalEventListener`. This is why nothing depends on `audit` or `observability`: `card` and `transaction` don't even know they exist.
+- **Transactional outbox.** Events are written to an `outbox_event` table in the business transaction and published to Kafka separately by `OutboxPublisher`. An event exists only if its change committed, and payments don't depend on Kafka being up.
+- **Composable rules for card types.** `CardType` is an enum where each constant is a list of `CardRule`s, such as `NoTopUps` and `ClosesAfterSpend`. A rule only overrides the hooks it cares about. I chose this over a class per card type because the rules have to become part of the SQL UPDATE, and a class hierarchy could only run its checks in Java after the card was read. A new type made of existing rules is one enum constant.
+- **Results instead of exceptions.** `BalanceChange` and `PaymentResult` are sealed interfaces with `Approved` and `Declined` records. A decline is a normal outcome that has to be committed (the ledger row, the idempotency record and the event), so it can't be an exception that rolls the transaction back. Because they're sealed, the `switch` statements in `PaymentService` and `TransactionController` are checked by the compiler to cover both cases.
+- **Value objects.** `Money` is an immutable record with a fixed scale of two and a currency. Amounts with more decimals are rejected rather than rounded, and it refuses to mix currencies, so neither mistake can happen anywhere in the code.
+- **State machine for card status.** `CardStatus.canTransitionTo` holds the allowed transitions in one place (closed is final), and the store checks it in the same atomic update as the change.
+- **Execute-around for idempotency.** `IdempotencyService.execute` takes the action as a lambda, runs it and stores its result in one transaction, and replays the stored result if the key has been seen before. The use cases don't repeat any of that logic.
 
 ## Design choices
 
-### Balance changes are one conditional UPDATE
+**Every balance change is a single conditional UPDATE.** For a spend, that's:
 
 ```sql
 UPDATE card SET balance = balance - :amount
@@ -195,98 +170,51 @@ WHERE id = :id AND status = 'ACTIVE' AND expires_at > :now AND currency = :curre
 RETURNING balance
 ```
 
-The check and the change cannot be separated by another request: PostgreSQL makes a concurrent spend wait, then checks its conditions again on the new balance. If no row comes back, the card is read to name the reason, and the payment is recorded as declined. `CHECK (balance >= 0)` is a last safety net.
+Because the check and the change are one statement, no other request can sneak in between them. I considered the alternatives. `SELECT … FOR UPDATE` works, but it adds a round trip while holding the lock. Optimistic locking would keep retrying exactly when a card is busiest. Locks in the application don't work across instances. The downside is that the rules live in two places: in the SQL, which makes the decision, and in `Card`, which works out the decline reason afterwards.
 
-| Alternative | Why not |
-|---|---|
-| `SELECT … FOR UPDATE`, then update | Correct too, but an extra round trip with the lock held while Java runs. The better choice once rules no longer fit a `WHERE` clause |
-| Optimistic version column | Concurrent spends on one card conflict and retry, so it gets worse exactly when a card is busy |
-| Locks in the application | Do not work across instances |
+A few other decisions:
 
-The cost is that the rules exist twice: in the `WHERE` clause, which decides, and in `Card`, which names the reason.
-
-### Other choices
-
-- **Append-only ledger.** `card_transaction` records every payment, declined ones included, and a trigger rejects updates and deletes. `card.balance` is a stored total updated in the same transaction; `LedgerReconciler`, in the test sources, checks the two agree after every concurrency scenario.
-- **A decline is a result, not an exception.** An exception would roll back the declined ledger row, the idempotency record and the event. `PaymentService` returns `Approved` or `Declined`.
-- **Idempotency is stored with the change it protects,** in the same transaction, so money never moves without the key being recorded. Redis would be faster to look up, but would bring that gap back.
-- **jOOQ instead of JPA.** The important statements are SQL: conditional updates with `RETURNING`, `SKIP LOCKED` and `ON CONFLICT`. jOOQ writes them directly and checks them against the schema at compile time; JPA's cached entities work against updates made in the database. The price is Docker for every build.
-- **PostgreSQL everywhere,** including tests, because locking, triggers and partial indexes are what the service relies on, and H2 does not reproduce them.
-- **An outbox for events,** so an event exists exactly when its change commits, and payments keep working while Kafka is down. For auditing alone an in-process event would do; the outbox is there because other services would build on these events. Debezium could replace the polling publisher later.
-- **Money** is a value object with two decimal places and a currency. More decimals are rejected, never rounded, and mixing currencies throws.
-- **Card types are an enum of rule lists,** not a class per type: methods on a class would only run in Java after the card is read, but the rules must be part of the UPDATE.
-- **`PENDING`** is in the model, as the brief asks, but nothing creates it yet. It is meant for authorise and capture.
+- The ledger (`card_transaction`) is append-only. A trigger blocks updates and deletes.
+- The idempotency record is saved in the same transaction as the change it protects, so money can't move without the key being recorded.
+- I went with jOOQ over JPA because the statements that matter are plain SQL (`RETURNING`, `SKIP LOCKED`, `ON CONFLICT`), and jOOQ checks them against the schema at compile time. The tests use PostgreSQL rather than H2, because H2 doesn't behave the same way with locks and triggers.
 
 ## Scaling
 
-A [load test](load-test/README.md) on one laptop, which also ran the database and k6, reached these with 95% of requests under 500 ms and under 1% failures:
+I ran a k6 load test in December 2026 on my laptop (i7-13700H, 30 GB RAM), with PostgreSQL, Kafka and k6 all on the same machine and the rate limits raised. The scripts aren't in the repo. Each simulated user sent a request, waited 0.5 to 1.5 seconds, and repeated. "Users" below is the most the service handled with 95% of requests under 500 ms and fewer than 1% failing:
 
-| Scenario | Concurrent users | Requests per second |
-|---|---|---|
-| Mixed reads and payments, 1,000 cards | 8,775 | 8,215 |
-| Payments only, 1,000 cards | 7,500 | 5,645 |
-| Payments on one card | 450 | 361 |
+| Scenario | Users | Requests/s | p95 | What limited it |
+|---|---|---|---|---|
+| Mixed reads and payments, 1,000 cards | 8,775 | 8,215 | 9 ms | Tomcat's default cap of 8,192 connections |
+| Payments only, 1,000 cards | 7,500 | 5,645 | 451 ms | How long each payment holds a database connection |
+| Payments on a single card | 450 | 361 | 484 ms | The card's row lock, since its payments run one at a time |
 
-These are short runs on one machine, not production capacity.
+What I took from it:
 
-The application keeps no state in memory, so instances can be added behind a load balancer; correctness comes from the database. Rate limits are the exception, counted per instance. The database is the first limit, and I would expect to need these in order:
+- I set the connection pool to 40. Throughput grew almost in step with the pool up to 40 connections, but only about 10% more at 60, and 40 still leaves room for a second instance within PostgreSQL's default limit of 100.
+- After about 1.9 million payments, every balance still matched its ledger.
+- Audit events fall behind under heavy load. To keep each card's events in order, the publisher sends only one event per card per batch. After a minute at full load there were hundreds of thousands of events waiting, and they took a few minutes to clear. Nothing was lost and payments weren't slowed down, but the numbers above are for payments, not for events.
+- Take the numbers with a pinch of salt. The runs were short, the database started empty, everything was on one machine with no real network, and results varied by up to 10% between runs.
 
-1. **Connections.** 40 per instance, chosen by the load test. PostgreSQL's default of 100 fits two instances; beyond that, PgBouncer, and fewer round trips per payment.
-2. **Table growth.** Expire idempotency keys, and partition `card_transaction` by a hash of the card id.
-3. **History reads** on a read replica, with keyset instead of `OFFSET` paging. Payments stay on the primary and never decide from a cache.
-4. **Sharding by card id,** since every payment touches one card. Transfers between cards would then need a saga.
+The app doesn't keep state in memory (apart from rate limits, which are per instance), so you can run more instances behind a load balancer. The database is what runs out first. I'd expect to deal with these in order: connections (PgBouncer), table growth (expiring idempotency keys, partitioning the ledger by card id), history reads (a read replica and keyset paging), and finally sharding by card id.
 
-Payments on one card run one after another, because each holds the row lock until it commits. That suits a personal card. A card shared by a whole company would need its balance split over several rows, or its payments batched.
+## Evolution
 
-## Future enhancements and extensions
+**External systems.** A card processor, fraud scoring, a card data vault or a funding source would each sit behind a port that the application owns. None of them would be called inside the payment transaction, and every call would have a timeout and a fallback. Incoming calls would reuse the idempotency table to catch duplicates.
 
-**Product.** Per-card controls such as merchant locks and spend caps, stored per card rather than per type. Authorise and capture, using `PENDING`, with available and held balances. Refunds linked to the original payment. Exchange rates recorded on each ledger row.
+**Moving to services and events.** I'd start by moving the audit consumer into its own service, since it only reads the topic and writes its own table. Next would come new consumers such as notifications or fraud, which means the event format needs versioning. After that, cards could be split from the ledger, at the cost of either eventual consistency or a synchronous call between them. Payments through a real processor would become a saga built on the `PENDING` status, and once money moves between cards, merchants and fees, the ledger needs to be double-entry.
 
-**External systems.**
-
-| System | How it would connect |
-|---|---|
-| Card processor or network | Its authorisation request becomes a spend, with its authorisation id as the idempotency key, because processors retry. The single UPDATE answers quickly enough for its deadline. Settlement files are reconciled against the ledger |
-| Card data vault | Holds card numbers and CVVs; this service keeps a token and the last four digits, to stay out of most PCI DSS scope |
-| Funding source | Top-ups stay `PENDING` until a webhook confirms the funds |
-| KYC and identity | A card starts unverified; the cardholder name moves to a customer service |
-| Fraud scoring | Called before the payment transaction, with a short timeout and a fallback decided in advance |
-| Notifications and client webhooks | New consumers of `card-events`; webhooks signed, retried, and deduplicated by `eventId` |
-
-Every integration sits behind an interface the application owns, so the provider's model never reaches the domain. No network call happens inside the payment transaction, because it would hold the row lock and a connection while waiting. Outgoing calls go through the outbox, incoming ones are deduplicated with the idempotency table, every call has a timeout, retry policy and fallback, and each provider's records are reconciled daily.
-
-**Towards services and events.** I would keep one deployable until teams or load justify more.
-
-1. **Move the audit consumer out.** It only reads the topic and writes its own table.
-2. **Add consumers** for notifications, fraud or reporting, each ignoring duplicates. The event format then needs a version and a schema registry; status changes and expiry need events too.
-3. **Split cards from the ledger.** The ledger would keep its own copy of the status, updated by events, so a just-blocked card could be charged for a moment. The alternative is a synchronous call, which couples their availability.
-4. **Payments through a processor become a saga:** hold as `PENDING`, call, then capture or release, each as a new ledger row.
-5. **Double-entry ledger** once money moves between cards, merchants and fees.
-6. **Tracing and an API gateway:** OpenTelemetry through HTTP and Kafka headers, and authentication and rate limits counted in one place.
-7. **High availability:** a PostgreSQL replica with failover and Kafka with three replicas. Across regions, each card would belong to one region, because its balance needs a single writer.
+**Product features.** Per-card spending controls, authorise-and-capture, refunds and currency conversion.
 
 ## Time trade-offs
 
-| Choice | Consequence |
-|---|---|
-| No authentication | Anyone who can reach the API can use any card. It must not be exposed as it is |
-| Idempotency keys never deleted | The table grows, and keeps cardholder names |
-| Reconciliation only in tests | A mismatch in production would not be noticed |
-| Status changes not audited | The audit log covers cards and payments only |
-| Dead-letter topic has no reader | Failed audit messages are logged for manual handling |
-| Rate limits in memory | The real limit grows with the number of instances |
-| Load tested briefly, on one laptop | Production capacity is unknown |
-| No container image, pipeline or alerts | Nothing warns anyone when something goes wrong |
+I spent most of the time on the parts that are hardest to fix later: balances, concurrency, idempotency, the ledger, and the tests around them. Here's what I left out, roughly in the order I'd add it:
 
-The time went into what is hard to correct later: balances, concurrency, idempotency, the ledger, and their tests. Next, in order: authentication with per-client keys and limits; key expiry and a nightly reconciliation with an alert; faster event publishing for busy cards; events for status changes; a 503 with `Retry-After` when the database is overloaded; a pipeline, image, tracing and alerts.
+1. Authentication. Right now anyone who can reach the API can use any card, so it shouldn't be exposed as it is.
+2. Expiring old idempotency keys, and running the ledger reconciliation in production with an alert. At the moment it only runs in the tests.
+3. Audit events for status changes, and something that reads the dead-letter topic.
+4. Rate limits shared across instances.
+5. A container image, a CI pipeline, tracing and alerting.
 
 ## Learning strategy
 
-Each new library was compared with alternatives first (see the decision table in [docs/PLAN.md](docs/PLAN.md)), added in the step that needed it with its own tests, tried against the real thing with Testcontainers, and broken on purpose: Kafka stopped, transactions rolled back, requests raced. Surprises were kept as tests:
-
-| Library | What was learned | Where it is handled |
-|---|---|---|
-| Kafka clients | During an outage, closing the admin client waits a minute by default, delaying retries | Shorter timeouts, found by `KafkaOutageIT` |
-| PostgreSQL driver | Error messages quote the whole row, which would log cardholder names | `logServerErrorDetail: false`, checked by `ObservabilityIT` |
-| Micrometer | `cards.created` is exported as `cards_total`; Prometheus reserves `_created` | Checked by `ObservabilityIT` |
-| Jackson and Spring MVC | An error while reading a body shows as invalid JSON (400), hiding the 413 | `ApiExceptionHandler`, checked by `RequestLimitsIT` |
+For each new library, I compared it with the alternatives first and only added it in the step that needed it. Then I tested it against the real thing with Testcontainers and tried to break it: stopping Kafka, rolling back transactions, racing requests against each other. Anything that surprised me became a test. For example, `KafkaOutageIT` caught that closing the Kafka admin client waits a full minute during an outage. `ObservabilityIT` makes sure PostgreSQL error messages, which quote the whole failing row, never end up logging cardholder names.

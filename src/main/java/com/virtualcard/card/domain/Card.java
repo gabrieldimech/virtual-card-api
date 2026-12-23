@@ -99,20 +99,4 @@ public record Card(
         }
         return null;
     }
-
-    /**
-     * Returns the card in the target status. Asking for the current status changes nothing.
-     *
-     * @throws InvalidStatusTransitionException if the transition is not allowed
-     */
-    public Card changeStatus(CardStatus target, Instant now) {
-        Objects.requireNonNull(target, "target must not be null");
-        if (target == status) {
-            return this;
-        }
-        if (!status.canTransitionTo(target)) {
-            throw new InvalidStatusTransitionException(status, target);
-        }
-        return new Card(id, cardholderName, type, balance, target, createdAt, now, expiresAt);
-    }
 }

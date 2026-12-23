@@ -1,5 +1,5 @@
 // A small, steady load for watching the dashboards: about 30 requests per second, under the default rate limits.
-// docker run --rm -i --network host grafana/k6:2.4.0 run - < load-test/smoke.js
+// docker run --rm -i --network host grafana/k6:2.4.0 run - < monitoring/smoke.js
 import http from 'k6/http';
 import { check } from 'k6';
 

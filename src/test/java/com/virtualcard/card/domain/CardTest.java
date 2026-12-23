@@ -8,7 +8,6 @@ import static com.virtualcard.card.domain.DeclineReason.CARD_NOT_ACTIVE;
 import static com.virtualcard.card.domain.DeclineReason.CURRENCY_MISMATCH;
 import static com.virtualcard.card.domain.DeclineReason.INSUFFICIENT_FUNDS;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
@@ -180,26 +179,18 @@ class CardTest {
         @CsvSource({"ACTIVE, BLOCKED", "BLOCKED, ACTIVE", "ACTIVE, CLOSED", "BLOCKED, CLOSED"})
         void allowsTransition(CardStatus from, CardStatus to) {
             assertThat(from.canTransitionTo(to)).isTrue();
-            assertThat(card("100.00", from).changeStatus(to, LATER))
-                    .isEqualTo(new Card(ID, "Test Cardholder", CardType.STANDARD, eur("100.00"), to, CREATED, LATER, EXPIRES));
         }
 
         @ParameterizedTest
         @EnumSource(value = CardStatus.class, names = "CLOSED", mode = EnumSource.Mode.EXCLUDE)
         void forbidsLeavingClosed(CardStatus to) {
             assertThat(CLOSED.canTransitionTo(to)).isFalse();
-            assertThatExceptionOfType(InvalidStatusTransitionException.class)
-                    .isThrownBy(() -> card("100.00", CLOSED).changeStatus(to, LATER))
-                    .withMessage("Card status cannot change from CLOSED to " + to);
         }
 
         @ParameterizedTest
         @EnumSource(CardStatus.class)
-        void sameStatusIsANoOp(CardStatus status) {
-            Card card = card("100.00", status);
-
+        void sameStatusIsNotATransition(CardStatus status) {
             assertThat(status.canTransitionTo(status)).isFalse();
-            assertThat(card.changeStatus(status, LATER)).isSameAs(card);
         }
     }
 
