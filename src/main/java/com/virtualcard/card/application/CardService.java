@@ -4,6 +4,7 @@ import com.virtualcard.card.application.port.out.CardLedger;
 import com.virtualcard.card.application.port.out.CardStore;
 import com.virtualcard.card.domain.Card;
 import com.virtualcard.card.domain.CardCreatedEvent;
+import com.virtualcard.card.domain.CardExpiredException;
 import com.virtualcard.card.domain.CardNotFoundException;
 import com.virtualcard.card.domain.CardStatus;
 import com.virtualcard.card.domain.InvalidStatusTransitionException;
@@ -74,6 +75,7 @@ public class CardService {
      *
      * @throws CardNotFoundException if the card does not exist
      * @throws InvalidStatusTransitionException if the transition is not allowed
+     * @throws CardExpiredException if an expired card would become ACTIVE
      */
     @Transactional
     public Card changeStatus(UUID cardId, CardStatus target) {
@@ -81,7 +83,7 @@ public class CardService {
         Card changed;
         try {
             changed = card.changeStatus(target, clock.instant());
-        } catch (InvalidStatusTransitionException e) {
+        } catch (InvalidStatusTransitionException | CardExpiredException e) {
             log.warn("Status change refused: cardId={} from={} to={}", cardId, card.status(), target);
             throw e;
         }

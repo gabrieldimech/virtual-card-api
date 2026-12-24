@@ -94,6 +94,7 @@ public record Card(
      * Returns the card in the target status. Asking for the current status changes nothing.
      *
      * @throws InvalidStatusTransitionException if the transition is not allowed
+     * @throws CardExpiredException if an expired card would become ACTIVE
      */
     public Card changeStatus(CardStatus target, Instant now) {
         Objects.requireNonNull(target, "target must not be null");
@@ -102,6 +103,9 @@ public record Card(
         }
         if (!status.canTransitionTo(target)) {
             throw new InvalidStatusTransitionException(status, target);
+        }
+        if (target == CardStatus.ACTIVE && isExpired(now)) {
+            throw new CardExpiredException();
         }
         return changed(balance, target, now);
     }

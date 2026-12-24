@@ -2,11 +2,13 @@
 
 A REST service for issuing virtual cards: create a card, top it up, spend from it, block or close it, and see its history. Built with Java 21, Spring Boot, jOOQ, Flyway, PostgreSQL and Kafka.
 
+Commit history: https://github.com/gabrieldimech/virtual-card-api
+
 [Run](#run) · [API](#api) · [Behaviour](#behaviour) · [Testing](#testing) · [Code structure](#code-structure) · [Design choices](#design-choices) · [Scaling](#scaling) · [Evolution](#evolution) · [Time trade-offs](#time-trade-offs) · [Learning strategy](#learning-strategy)
 
 ## Run
 
-You need JDK 21 and a running Docker, even for `./mvnw test`: the jOOQ classes are generated from the migrations against a real PostgreSQL.
+You need **JDK 21** and **Docker with Compose v2**, running. Maven isn't needed, as `./mvnw` downloads it. Ports 8080 (app), 5432, 9092, 9090 and 3000 must be free. Even `./mvnw test` needs Docker, because the jOOQ classes are generated from the migrations against a real PostgreSQL.
 
 ```bash
 docker compose up -d --wait   # PostgreSQL, Kafka, Prometheus, Grafana
@@ -63,7 +65,7 @@ Errors are RFC 9457 problem details:
 
 ## Behaviour
 
-- **Idempotency.** The same key and request returns the original result, even a decline. A failed request doesn't use up its key.
+- **Idempotency.** The same key and request returns the original result, even a decline. A failed request doesn't use up its key. Keys are kept for 7 days; after that, a repeat counts as a new request.
 - **Currency.** Each card holds one currency (`EUR`, `USD` or `GBP`). There's no conversion.
 - **Card types.** Cards are `STANDARD` by default. A `SINGLE_USE` card is funded at creation, can't be topped up, and closes on its first approved spend.
 - **Expiry.** Cards expire after three years. Payments are declined from that moment, and an hourly job closes expired cards.
@@ -151,13 +153,13 @@ The runs were short, so treat the numbers as rough. After about 2 million paymen
 **Running a cluster.** Several identical instances would run behind a load balancer, for example as Kubernetes replicas. Any instance can serve any request, because cards, idempotency keys and locks live in PostgreSQL.
 
 - **Shared state.** Rate limits are the only shared state still in memory, so each instance would count separately and a client could exceed its limit. They'd move to a shared store such as Redis, which Bucket4j supports.
-- **Scheduled jobs.** Every instance runs them. That's safe today: card expiry and outbox publishing use `SKIP LOCKED`, and outbox cleanup can safely run twice. I'd still use ShedLock to run expiry and cleanup on one instance at a time, which avoids repeated work. Any future job that isn't safe to run in parallel would need it.
+- **Scheduled jobs.** Every instance runs them. That's safe today: card expiry, idempotency key cleanup and outbox publishing use `SKIP LOCKED`, and outbox cleanup can safely run twice. I'd still use ShedLock to run expiry and cleanup on one instance at a time, which avoids repeated work. Any future job that isn't safe to run in parallel would need it.
 - **Kafka.** Audit consumers share a consumer group, so Kafka splits the partitions between instances.
 
 **The database** runs out first. In order, I'd:
 
 1. Add PgBouncer to share connections.
-2. Delete old idempotency keys and partition the ledger by card id.
+2. Partition the ledger by card id.
 3. Serve history from a read replica, with keyset paging.
 4. Shard by card id. Everything a payment touches belongs to one card, so it stays a local transaction on one shard. Card creation would be routed by idempotency key, with an id generated for that shard. 
 
@@ -175,11 +177,22 @@ Sharding doesn't help one very busy card. That would need its balance split into
 I put the time into what's hardest to fix later: balances, concurrency, idempotency, the ledger and their tests. With more time, I'd add:
 
 1. Authentication. Anyone who can reach the API can use any card, so don't expose it as it is.
-2. Idempotency key expiry, and ledger reconciliation in production with an alert.
-3. Audit events for status changes, and handling for the dead-letter topic.
-4. Rate limits shared across instances.
-5. A container image, CI, tracing and alerting.
+2. A payment reference from the client, unique in the ledger, so a repeat is refused even after its idempotency key has expired.
+3. Ledger reconciliation in production, with an alert.
+4. Audit events for status changes, and handling for the dead-letter topic.
+5. Rate limits shared across instances.
+6. A container image, CI, tracing and alerting.
 
 ## Learning strategy
 
-I compared each new library with its alternatives and added it only when a step needed it. Then I tried to break it with Testcontainers: stopping Kafka, rolling back transactions and racing requests. Surprises became tests. For example, `KafkaOutageIT` caught the Kafka admin client taking a full minute to close during an outage, and `ObservabilityIT` checks that PostgreSQL error messages never leak cardholder names into the logs.
+The biggest focus for my learning strategy in this test was on how I would translate the design patterns I am familiar with in other frameworks to work with the tools used in this test. This had to ensure data consistency, code extensibility, reliability and scalability. All considerations are important here, so all the decisions made were intended to balance these ideas without sacrificing one. In some cases as described below, I evaluated the other options available after the first iteration and decided to go for an alternative approach that would sacrifice a small concurrency / performance hit in favor of readable and extensible design.
+
+In my experience, the code design tends to become the main bottleneck over time. As code is added over time, so do new code styles and it is very common to end up working in a code base that is difficult to traverse. At this point, no matter how small a change to the code base, it is extremely easy to introduce an unintended effect. Hence this is the reason I researched a little further on how best to organise the code for a highly concurrent distributed system using the tools available.
+
+Since my recent background with distributed systems was mostly on rigid frameworks such as Akka and Axon, which tend to organise the code in a DDD style out of the box whilst packaging event store and trasnsaction boundaries, I wanted to explore achieving the equivalent using more lightweight and widely adopted tools as the ones used here.
+
+The design evolved one step at a time, as the commit history shows. I started with the domain, database and payments, then added the API, metrics, auditing and expiry around them. Once it all worked, I restructured it to make it easier to extend:
+
+- **The switch to hexagonal architecture.** The code began as features split into API, service, domain and persistence layers, with services calling the jOOQ repositories directly. I untangled `card` and `transaction` so that dependencies go one way, then moved to ports and adapters. The use cases now define the interfaces they need, and the database, Kafka and web code sit in adapters around them.
+- **`Money` and composable card rules.** Currency became part of every amount, and card types became sets of reusable rules, so a new type doesn't mean changing the payment code.
+- **Business rules moved from SQL to Java.** Payments first used a single conditional `UPDATE`, which was fast and safe. But as the rules grew, they were split between a `WHERE` clause and Java. Now the row is locked, `Card` makes every decision, and SQL only loads and saves. It costs some throughput (see [Scaling](#scaling)), but each rule lives in one place and can be tested without a database.

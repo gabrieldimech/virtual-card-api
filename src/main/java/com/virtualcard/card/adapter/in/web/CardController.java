@@ -56,7 +56,7 @@ class CardController {
 
     @Operation(
             summary = "Block, unblock or close a card",
-            description = "A closed card cannot be reopened. Setting the current status again changes nothing.")
+            description = "A closed card cannot be reopened, and an expired one cannot be unblocked. Setting the current status again changes nothing.")
     @PatchMapping("/{cardId}/status")
     CardResponse changeStatus(@PathVariable UUID cardId, @Valid @RequestBody ChangeStatusRequest request) {
         return CardResponse.from(cardService.changeStatus(cardId, request.status()));

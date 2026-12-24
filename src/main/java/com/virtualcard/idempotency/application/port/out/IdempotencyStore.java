@@ -2,6 +2,7 @@ package com.virtualcard.idempotency.application.port.out;
 
 import com.virtualcard.idempotency.domain.IdempotencyRecord;
 import com.virtualcard.idempotency.domain.IdempotentOperation;
+import java.time.Instant;
 import java.util.Optional;
 
 /** Stored results of idempotent requests, one per key and operation. */
@@ -16,4 +17,12 @@ public interface IdempotencyStore {
      *     how a concurrent duplicate request is detected
      */
     void insert(IdempotencyRecord record);
+
+    /**
+     * Deletes the oldest records created before the cutoff, at most {@code limit} of them, skipping any that another
+     * instance is deleting.
+     *
+     * @return how many were deleted
+     */
+    int deleteCreatedBefore(Instant cutoff, int limit);
 }

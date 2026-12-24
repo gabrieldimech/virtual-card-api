@@ -212,6 +212,21 @@ class CardTest {
                     .withMessage("Card status cannot change from CLOSED to " + to);
         }
 
+        @Test
+        void cannotBeUnblockedFromTheMomentItExpires() {
+            Card blocked = card("100.00", BLOCKED);
+
+            assertThat(blocked.changeStatus(ACTIVE, EXPIRES.minusNanos(1)).status()).isEqualTo(ACTIVE);
+            assertThatExceptionOfType(CardExpiredException.class)
+                    .isThrownBy(() -> blocked.changeStatus(ACTIVE, EXPIRES));
+        }
+
+        @Test
+        void canStillBeBlockedOrClosedOnceExpired() {
+            assertThat(card("100.00", ACTIVE).changeStatus(BLOCKED, EXPIRES).status()).isEqualTo(BLOCKED);
+            assertThat(card("100.00", BLOCKED).changeStatus(CLOSED, EXPIRES).status()).isEqualTo(CLOSED);
+        }
+
         @ParameterizedTest
         @EnumSource(CardStatus.class)
         void sameStatusIsANoOp(CardStatus status) {

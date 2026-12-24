@@ -6,9 +6,11 @@ import com.virtualcard.idempotency.application.port.out.IdempotencyStore;
 import com.virtualcard.idempotency.domain.IdempotencyRecord;
 import com.virtualcard.idempotency.domain.IdempotentOperation;
 import com.virtualcard.jooq.tables.records.IdempotencyKeyRecord;
+import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Optional;
 import org.jooq.DSLContext;
+import org.jooq.impl.DSL;
 import org.springframework.stereotype.Repository;
 
 @Repository
@@ -44,6 +46,25 @@ public class JooqIdempotencyStore implements IdempotencyStore {
                 .set(IDEMPOTENCY_KEY.RESPONSE_BODY, record.responseBody())
                 .set(IDEMPOTENCY_KEY.RESOURCE_ID, record.resourceId())
                 .set(IDEMPOTENCY_KEY.CREATED_AT, record.createdAt().atOffset(ZoneOffset.UTC))
+                .execute();
+    }
+
+    /** The keys are picked in a CTE because PostgreSQL runs a locking CTE exactly once, so the limit always holds. */
+    @Override
+    public int deleteCreatedBefore(Instant cutoff, int limit) {
+        var oldest = DSL.name("oldest")
+                .as(DSL.select(IDEMPOTENCY_KEY.KEY, IDEMPOTENCY_KEY.OPERATION)
+                        .from(IDEMPOTENCY_KEY)
+                        .where(IDEMPOTENCY_KEY.CREATED_AT.lt(cutoff.atOffset(ZoneOffset.UTC)))
+                        .orderBy(IDEMPOTENCY_KEY.CREATED_AT)
+                        .limit(limit)
+                        .forUpdate()
+                        .skipLocked());
+        return dsl.with(oldest)
+                .delete(IDEMPOTENCY_KEY)
+                .where(DSL.row(IDEMPOTENCY_KEY.KEY, IDEMPOTENCY_KEY.OPERATION)
+                        .in(DSL.select(oldest.field(IDEMPOTENCY_KEY.KEY), oldest.field(IDEMPOTENCY_KEY.OPERATION))
+                                .from(oldest)))
                 .execute();
     }
 

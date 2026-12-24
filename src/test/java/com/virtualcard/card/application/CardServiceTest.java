@@ -15,6 +15,7 @@ import com.virtualcard.card.application.port.out.CardLedger;
 import com.virtualcard.card.application.port.out.CardStore;
 import com.virtualcard.card.domain.Card;
 import com.virtualcard.card.domain.CardCreatedEvent;
+import com.virtualcard.card.domain.CardExpiredException;
 import com.virtualcard.card.domain.CardNotFoundException;
 import com.virtualcard.card.domain.CardStatus;
 import com.virtualcard.card.domain.CardType;
@@ -159,6 +160,16 @@ class CardServiceTest {
         assertThatExceptionOfType(InvalidStatusTransitionException.class)
                 .isThrownBy(() -> service.changeStatus(closed.id(), CardStatus.ACTIVE))
                 .withMessage("Card status cannot change from CLOSED to ACTIVE");
+        verify(cards, never()).update(any());
+    }
+
+    @Test
+    void changeStatusSavesNothingWhenUnblockingAnExpiredCard() {
+        Card expired = new Card(UUID.randomUUID(), "Test Cardholder", CardType.STANDARD, eur("10"), CardStatus.BLOCKED, NOW, NOW, NOW);
+        when(cards.findByIdForUpdate(expired.id())).thenReturn(Optional.of(expired));
+
+        assertThatExceptionOfType(CardExpiredException.class)
+                .isThrownBy(() -> service.changeStatus(expired.id(), CardStatus.ACTIVE));
         verify(cards, never()).update(any());
     }
 

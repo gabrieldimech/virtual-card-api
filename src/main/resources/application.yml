@@ -55,6 +55,9 @@ spring:
         default.api.timeout.ms: 5000
   task:
     scheduling:
+      pool:
+        # One thread per scheduled job, so a long run of one does not hold up the others
+        size: 4
       # Lets a batch that is being sent finish, rather than sending it again after the restart
       shutdown:
         await-termination: true
@@ -105,6 +108,13 @@ virtual-card:
     # Hourly. Expired cards are declined at once, whenever this runs; it only closes them.
     cron: "0 0 * * * *"
     batch-size: 500
+  idempotency:
+    # How long a key is remembered. A request repeated after that is processed as a new one, so this must be longer
+    # than any client keeps retrying.
+    retention: 7d
+    # Hourly
+    cleanup-cron: "0 30 * * * *"
+    cleanup-batch-size: 1000
 
 audit:
   outbox:

@@ -4,6 +4,7 @@ import com.virtualcard.audit.application.AuditProperties;
 import com.virtualcard.card.application.CardExpiryProperties;
 import com.virtualcard.common.adapter.in.web.AmountLimits;
 import com.virtualcard.common.adapter.in.web.RateLimitProperties;
+import com.virtualcard.idempotency.application.IdempotencyProperties;
 import com.virtualcard.transaction.adapter.in.web.HistoryProperties;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
@@ -15,6 +16,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
     AuditProperties.class,
     CardExpiryProperties.class,
     HistoryProperties.class,
+    IdempotencyProperties.class,
     RateLimitProperties.class
 })
 public class VirtualCardApplication {

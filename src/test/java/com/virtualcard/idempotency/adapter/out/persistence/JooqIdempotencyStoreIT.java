@@ -61,7 +61,32 @@ class JooqIdempotencyStoreIT {
                 .isThrownBy(() -> idempotency.insert(record("key-1", SPEND)));
     }
 
+    @Test
+    void deletesTheOldestRecordsBeforeTheCutoffUpToTheLimit() {
+        Instant cutoff = Instant.parse("2026-01-02T00:00:00Z");
+        idempotency.insert(record("newer", SPEND, cutoff.minusSeconds(1)));
+        idempotency.insert(record("oldest", SPEND, cutoff.minusSeconds(3)));
+        idempotency.insert(record("older", SPEND, cutoff.minusSeconds(2)));
+        idempotency.insert(record("at-cutoff", SPEND, cutoff));
+        // Same key as a deleted record, but a different operation
+        idempotency.insert(record("oldest", TOP_UP, cutoff.plusSeconds(1)));
+
+        assertThat(idempotency.deleteCreatedBefore(cutoff, 2)).isEqualTo(2);
+        assertThat(idempotency.find("oldest", SPEND)).isEmpty();
+        assertThat(idempotency.find("older", SPEND)).isEmpty();
+        assertThat(idempotency.find("newer", SPEND)).isPresent();
+
+        assertThat(idempotency.deleteCreatedBefore(cutoff, 2)).isEqualTo(1);
+        assertThat(idempotency.deleteCreatedBefore(cutoff, 2)).isZero();
+        assertThat(idempotency.find("at-cutoff", SPEND)).isPresent();
+        assertThat(idempotency.find("oldest", TOP_UP)).isPresent();
+    }
+
     private static IdempotencyRecord record(String key, IdempotentOperation operation) {
+        return record(key, operation, Instant.parse("2026-01-01T10:00:00.123456Z"));
+    }
+
+    private static IdempotencyRecord record(String key, IdempotentOperation operation, Instant createdAt) {
         // Key order and spacing that JSONB would not preserve
         String body = "{\"status\": \"DECLINED\",  \"amount\":10.00}";
         return new IdempotencyRecord(
@@ -71,6 +96,6 @@ class JooqIdempotencyStoreIT {
                 422,
                 body,
                 UUID.randomUUID(),
-                Instant.parse("2026-01-01T10:00:00.123456Z"));
+                createdAt);
     }
 }
